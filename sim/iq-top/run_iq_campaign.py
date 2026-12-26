@@ -484,9 +484,10 @@ TRACE_KEEP = ["v(vdd)", "v(resetn)", "i(bvdd)", *qc.SUBCELLS.values(), "i(vrst)"
 
 
 def analyze_state(state: str, run_dir: Path, man: dict, traces: dict, *, initial_nodes=(), raw_check=None,
-                  dense: dict[str, tuple[float, float]] | None = None) -> dict:
-    """Grade one request directory.  ``dense`` maps a corner ID to the time window whose samples its trace keeps whole."""
-    rate = man["measurement"]["rate_v_per_s"]
+                  dense: dict[str, tuple[float, float]] | None = None, rate: float | None = None) -> dict:
+    """Grade one request directory.  ``dense`` maps a corner ID to the time window whose samples its trace keeps whole;
+    ``rate`` is the ramp rate of the deck in it (the manifest's unless a declared variant states its own)."""
+    rate = man["measurement"]["rate_v_per_s"] if rate is None else rate
     d = run_dir / state / sim_common.rate_tag(rate)
     req = {"state": state}
     pts: dict[str, dict] = {}

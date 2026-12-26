@@ -1388,6 +1388,101 @@ class SplitCampaign(unittest.TestCase):
                 self.submit.assert_not_called()
 
 
+    def pair_wave(self, cid, vf, rate, variant, nodes, saved):
+        """A physical-start synthetic landing on a 10 us grid: every node starts at 0 V, VDD ramps at ``rate``."""
+        n = 3001
+        w = {k: v for k, v in qc.synth(rs.STATE, vf, n=n).items() if k != "time"}
+        w["time"] = [1e-5 * k for k in range(n)]
+        w["v(vdd)"] = [min(vf, rate * x) for x in w["time"]]
+        w["v(vsetn)"] = [vf] * n
+        w["v(resetn)"] = [(vf if v >= 2.6 else 0.0) for v in w["v(vdd)"]]
+        for name in [*saved, *nodes]:
+            w.setdefault(name, [0.0] * n)
+        for name, y in w.items():
+            if qc.is_node(name) and name != "v(vsetn)":
+                y[0] = 0.0
+        if cid == "ff_-40c_3.63v" and variant in ("physical-start-trtol50", "ramp-tenth"):
+            k = 8 if rate == 10000 else 80  # v(ptat) departs at VDD = 0.80 V under either rate
+            w["v(ptat)"][k:] = [-1.0] * (n - k)
+        if cid == "tt_27c_3.30v" and variant in ("physical-start-trtol50", "release-fine"):
+            w["v(xdut.xtemp.nb)"][270:] = [4.9] * (n - 270)  # runs away at the release edge
+        return w
+
+    def prepare_pair(self):
+        """Run the pair and its diagnostics against fixtures, then give every corner a graded synthetic waveform."""
+        deck = self.use_e12c_head()
+        self.submit.side_effect = self.fake_submit_rated
+        self.run_campaign(*self.PAIR_FLAGS, "--split-process", "--wait-for-capacity", "600")
+        spec = rs.sens(MAN)["variants"]["physical-start-trtol50"]
+        nodes = rs.ic_nodes(MAN, "physical-start-trtol50")
+        saved = [name for line in deck.splitlines() if line.startswith(".save ") for name in line.split()[1:] if name.startswith("v(")]
+        control = rs.physical_start_control(MAN)
+        for variant in ("physical-start-trtol50", "physical-start-trtol20", "ramp-tenth", "release-fine"):
+            for pr in rs.forced_processes(MAN, variant) or MAN["corners"]["process"]:
+                split = self.rd / variant / f"split-{pr}" / rs.STATE / rs.variant_tag(MAN, variant)
+                report = json.loads((split / "report.json").read_text())
+                report["environment"] = {"remote": {"worker_environment": {"pdk": control["requests"]["baseline"]["split_by_process"][pr]["runner_pdk"]},
+                                                     "job_id": f"{variant}-{pr}"}}
+                report.update(status="ok", corner_count=len(report["corners"]))
+                log = split / "ngspice.log"
+                log.write_text("ngspice-47 done")
+                for corner in report["corners"]:
+                    supply = corner["supply_v"]["vset"]
+                    cid = rc.corner_id(pr, corner["temperature_c"], supply)
+                    wave = self.pair_wave(cid, supply, rs.variant_rate(MAN, variant), variant, nodes, saved)
+                    path = split / f"{cid}.json"
+                    path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
+                    corner["artifacts"] = {"waveform": str(path), "log": str(log)}
+                (split / "report.json").write_text(json.dumps(report))
+        return spec
+
+    def test_record_reconciles_each_setting_and_joins_each_diagnostic_to_its_control(self):
+        self.prepare_pair()
+        record = self.record()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        self.assertEqual((record["variants"][:2], record["fresh_variants"]), ([a, b], [a, b]))
+        grid = record["comparison"]["summary"]["fresh_reconciliation"]["per_setting"]
+        self.assertEqual((grid[a]["ok"], grid[b]["ok"], grid[a]["expected"]), (43, 45, 45))
+        self.assertEqual(grid[a]["ungraded"], [])
+        self.assertIsNone(record["comparison"]["summary"]["fresh_maximum"])  # 43 of 45 under setting A: nothing is released
+        self.assertNotIn("fresh_input_errors", record["comparison"]["summary"])  # decks and requests verified against E12c
+        self.assertEqual(sorted(record["diagnostics"]), ["ramp-tenth", "release-fine"])
+        ramp = record["diagnostics"]["ramp-tenth"]
+        self.assertEqual((ramp["control_variant"], ramp["control_present"], ramp["changed_inputs"]["rate_v_per_s"]), (a, True, 1000))
+        pair = ramp["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(pair["comparison_errors"], [])
+        self.assertEqual((pair["control"]["status"], pair["diagnostic"]["status"]), ("non-physical-branch", "non-physical-branch"))
+        tracking = pair["onset_tracking"]
+        self.assertEqual((tracking["verdict"], tracking["time_ratio"], tracking["vdd_ratio"]), ("tracks-supply", 10.0, 1.0))
+        self.assertEqual((tracking["control"]["time_s"], tracking["control"]["vdd_v"]), (8e-5, 0.8))
+        self.assertEqual((tracking["diagnostic"]["time_s"], tracking["diagnostic"]["vdd_v"]), (8e-4, 0.8))
+        self.assertEqual(pair["sign_units_check"]["status"], "non-physical-branch")  # the independent -i(BVDD) check ran
+        fine = record["diagnostics"]["release-fine"]
+        self.assertEqual(fine["pairs"]["tt_27c_3.30v"]["onset_tracking"], None)
+        text = rs.render_md(record)
+        self.assertIn("## Changed-stimulus diagnostics (issue #619)", text)
+        self.assertIn("**tracks-supply**", text)
+        self.assertIn("the non-physical landing persists under the diagnostic's inputs", text)
+        self.assertIn("| physical-start-trtol50 |", text)
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        self.assertTrue({"physical-start-trtol50.traces.json.gz", "ramp-tenth.traces.json.gz", "release-fine.traces.json.gz"} <= {p.name for p in staged.iterdir()})
+        snapshots, = (self.root / "netlist-snapshots").iterdir()
+        self.assertTrue({"ramp-tenth.netlist.spice", "ramp-tenth.split-ff.request.json", "release-fine.split-tt.request.json",
+                         "physical-start-trtol20.netlist.spice"} <= {p.name for p in snapshots.iterdir()})
+        with gzip.open(staged / "physical-start-trtol50.traces.json.gz", "rt") as fh:
+            traces = json.load(fh)
+        self.assertEqual(traces[rs.STATE]["ff_-40c_3.63v"]["dense_window_s"], [0, 0.004])
+        self.assertEqual(set(traces[rs.STATE]["ff_-40c_3.63v"]["time_s"]),
+                         {1e-5 * i for i in set(range(0, 3001, 7)) | set(range(0, 401)) | {3000}})  # the stride, plus every sample to 4 ms
+        self.assertNotIn("dense_window_s", traces[rs.STATE]["ss_125c_2.97v"])
+        self.assertEqual(set(record["points"]), {a, b})  # a diagnostic is never a grid column
+        rep = record["physical_start_replicate"]  # setting A against the 18-corner record, by corner ID
+        self.assertEqual((rep["variant"], rep["record"], len(rep["same_deck"]), all(rep["same_deck"].values())),
+                         (a, "20261226-032515-eb1de212-solver-sensitivity", 5, True))
+        self.assertEqual((len(rep["prior_ok"]), len(rep["now_ok"]), rep["ok_sets_identical"]), (12, 16, False))
+        self.assertIn("Same-deck replicate", text)
+
+
 class RawfileGrading(unittest.TestCase):
     """grade_raw() is grade(load_wave(json)) of the same samples, for a rawfile klt left unconverted."""
 

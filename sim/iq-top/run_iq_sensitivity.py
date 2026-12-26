@@ -46,6 +46,7 @@ STATE = "iq-total"
 PHYSICAL_START = "physical-start"
 ORIGINAL_RECORD = HERE / "records" / "20261009-191705-df85523.json"
 E12_CONTROL_RECORD = HERE / "records" / "20261011-073715-9d8605a-solver-sensitivity.json"
+START_RECORD = HERE / "records" / "20261226-032515-eb1de212-solver-sensitivity.json"  # the 18-corner physical-start diagnostic
 NOMINAL_CID = "tt_27c_3.30v"
 SLUG_SUFFIX = "solver-sensitivity"
 BUILD = rc.BUILD / "sensitivity"
@@ -1172,7 +1173,7 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
     splits = {pr: run_dir / n / f"split-{pr}" for pr in (forced or man["corners"]["process"]) if (run_dir / n / f"split-{pr}").is_dir()}
     tr = traces.setdefault(n, {})
     if not splits and not subset:
-        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check)
+        res = rc.analyze_state(STATE, run_dir / n, man, tr, raw_check=raw_check, rate=variant_rate(man, n))
         cw = _read_request_capacity_wait(run_dir / n / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -1193,7 +1194,8 @@ def analyze_variant(n: str, run_dir: Path, man: dict, traces: dict, raw_check=No
             sub["corners"]["temperature_c"] = variant_spec(man, n)["corners"]["temperature_c"]
             sub["corners"]["supply_v"] = variant_spec(man, n)["corners"]["supply_v"]
         split_dir = run_dir / n / f"split-{pr}"
-        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check, dense=windows)
+        res = rc.analyze_state(STATE, split_dir, sub, tr, initial_nodes=initial_nodes, raw_check=raw_check, dense=windows,
+                               rate=variant_rate(man, n))
         cw = _read_request_capacity_wait(split_dir / STATE / rate_tag)
         if cw is not None:
             res["requests"]["capacity_wait_s"] = cw
@@ -1514,6 +1516,8 @@ def render_md(rec: dict) -> str:
                 f"only fresh: {', '.join(rp['ok_only_in_fresh']) or 'none'}; only control: {', '.join(rp['ok_only_in_control']) or 'none'}); "
                 f"{rp['agree_within_tol']} of {rp['common_ok']} common `ok` corners agree within {tol:.0%} (max rel diff {_rel(rp['max_rel'])}); "
                 f"status differs at {len(rp['status_differs_at'])} corner(s).")
+        if rec.get("physical_start_replicate"):
+            L += replicate_lines(rec["physical_start_replicate"])
         onset = S.get("fresh_onset")
         if onset:
             L += ["", "## Failure onset (where each fresh non-physical landing is first visible)", "",
@@ -1906,6 +1910,52 @@ def diagnostic_fields(man: dict, meta: dict, per_fresh: dict, grid_names: list[s
             "requests": result["requests"], "points": result["points"], "pairs": pairs,
         }
     return out
+
+
+def physical_start_replicate(per_fresh: dict, meta: dict, man: dict, tol: float) -> dict | None:
+    """The setting that shares the 18-corner diagnostic's deck, against that record, joined by corner ID.
+
+    The same deck on the same engine should land identically in two campaigns; a landing that moved is
+    reported, never averaged.  A split whose saved deck is not the diagnostic record's is named.
+    """
+    variant = sens(man)["physical_start_pair"]["grid_variants"][0]
+    path = START_RECORD
+    if variant not in per_fresh or not path.is_file():
+        return None
+    prior = json.loads(path.read_text())
+    mine = meta.get("hashes") or {}
+    same_deck = {key.partition("/")[2]: bool((h2 := mine.get(f"{variant}/{key.partition('/')[2]}")) and h2["deck_sha256"] == h["deck_sha256"])
+                 for key, h in (prior.get("provenance") or {}).get("hashes", {}).items()}
+    out: dict = {"record": prior["record_id"], "variant": variant, "same_deck": same_deck, "tolerance_rel": tol,
+                 "prior_ok": [], "now_ok": [], "verdict_changes": [], "beyond_tolerance": [], "max_rel": None}
+    rel = []
+    for cid, pair in prior["pairs"].items():
+        old, new = pair.get("fresh") or {}, per_fresh[variant]["points"].get(cid) or {}
+        if usable(old):
+            out["prior_ok"].append(cid)
+        if usable(new):
+            out["now_ok"].append(cid)
+        if old.get("status") != new.get("status"):
+            out["verdict_changes"].append({"id": cid, "from": old.get("status"), "to": new.get("status")})
+        if usable(old) and usable(new):
+            r = rel_diff(old["i_total_a"], new["i_total_a"])
+            rel.append(r)
+            if r > tol:
+                out["beyond_tolerance"].append({"id": cid, "rel": r})
+    out["max_rel"] = max(rel) if rel else None
+    out["ok_sets_identical"] = set(out["prior_ok"]) == set(out["now_ok"])
+    return out
+
+
+def replicate_lines(rep: dict) -> list[str]:
+    changes = "; ".join(f"`{x['id']}` {x['from']} -> {x['to']}" for x in rep["verdict_changes"])
+    beyond = "; ".join(f"`{x['id']}` {x['rel']:.2e}" for x in rep["beyond_tolerance"])
+    return [f"- Same-deck replicate: `{rep['variant']}` against the 18-corner diagnostic record `{rep['record']}` by corner ID "
+            f"(same saved deck in {sum(rep['same_deck'].values())} of {len(rep['same_deck'])} splits): `ok` there "
+            f"{len(rep['prior_ok'])}, here {len(rep['now_ok'])}, identical `ok` sets: {rep['ok_sets_identical']}; status changes "
+            f"{len(rep['verdict_changes'])}" + (f" ({changes})" if changes else "") + f"; common `ok` currents beyond "
+            f"{rep['tolerance_rel']:.0%}: {len(rep['beyond_tolerance'])}" + (f" ({beyond})" if beyond else "")
+            + f"; max rel diff {_rel(rep['max_rel'])}."]
 
 
 def render_diagnostics(diag: dict) -> list[str]:
@@ -3186,6 +3236,7 @@ def _record(args) -> int:
     else:
         grid = {n: per_fresh[n] for n in grid_names}
         fields = full_grid_fields(args, run_dir, meta, man, grid, pdk_d, tools_d, pin)
+        fields["physical_start_replicate"] = physical_start_replicate(grid, meta, man, sens(man)["comparison_criterion"]["agreement_rel_tol"])
         if len(grid_names) != len(fresh_names):
             fields["diagnostics"] = diagnostic_fields(man, meta, per_fresh, grid_names, run_dir)
             fields["title"] += " with changed-stimulus diagnostics"
