@@ -99,7 +99,6 @@ import socket
 import statistics
 import subprocess
 import sys
-import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -1101,24 +1100,34 @@ def ledger_collected(run_id: str, req: dict, job: dict, d: Path, res: dict, from
     # the report this attach produced: a report that arrived after a later submit took the directory was kept elsewhere (``report_path``) and
     # ``d/report.json`` is that later submit's own
     rpath = Path(res["report_path"]) if res.get("report_path") else d / "report.json"
-    # the body the attach itself received, when it carries one: ``d/report.json`` is re-read after the job's reservation was released, and a retry
-    # that archived it (then was refused for capacity) leaves an empty path, which would record this collection as ``state=None`` and lose the
-    # interruption that makes the job eligible for retry
-    with tempfile.TemporaryDirectory() as tmp:
-        if res.get("report_text") is not None:
-            rpath = Path(tmp) / "report.json"
-            rpath.write_text(res["report_text"])
-        rep = _receipt_body(rpath.parent, rpath.name) or {}
-        remote = (rep.get("environment") or {}).get("remote") or {}
-        mine = {corner_id(*c) for c in job["corners"]}
+    # the body the attach itself received, when it carries one (the empty string included): ``d/report.json`` is re-read after the job's
+    # reservation was released, and a retry that archived it (then was refused for capacity) leaves an empty path, which would record this
+    # collection as ``state=None`` and lose the interruption that makes the job eligible for retry.  Without a body the report is read once
+    # and every field, the interruption included, comes from that one text: a retry that replaces the report between two reads cannot put
+    # its own interruption on this job's entry (#846)
+    if res.get("report_text") is not None:
+        text = res["report_text"]
+    else:
         try:
-            got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
-        except (TypeError, KeyError):
-            got = set()
-        poll_timeout = sim_common.body_poll_timeout(rep)
-        unrun = poll_timeout or sim_common.body_corners_interrupted(rep)  # klt's own entries per declared corner: no runner result to compare
-        # a poll timeout names the last state klt observed, not a disposition: kept as ``observed_state`` and never as ``state``
-        state = None if poll_timeout else report_state(rpath, remote)
+            text = rpath.read_text()
+        except OSError:
+            text = ""  # no report to read: recorded like an attach that received none
+    found = sim_common._json_document_text(text)
+    rep = found[0] if found and isinstance(found[0], dict) else {}
+    remote = (rep.get("environment") or {}).get("remote") or {}
+    mine = {corner_id(*c) for c in job["corners"]}
+    try:
+        got = {corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"]) for c in rep.get("corners") or []}
+    except (TypeError, KeyError):
+        got = set()
+    poll_timeout = sim_common.body_poll_timeout(rep)
+    unrun = poll_timeout or sim_common.body_corners_interrupted(rep)  # klt's own entries per declared corner: no runner result to compare
+    # a poll timeout names the last state klt observed, not a disposition: kept as ``observed_state`` and never as ``state``.  A plain JSON
+    # report is the document a strict reader of ``report.json`` finds, so its interruption is decided as that reader decides it
+    # (``report_dict_interrupted``); a legacy file with a client notice ahead of the document is found by no strict reader, and its state is
+    # the one it names
+    plain = found is not None and found[1] == text
+    state = None if poll_timeout else ("interrupted" if plain and sim_common.report_dict_interrupted(rep) else remote.get("state"))
     sub = sim_common.file_sha256(d / "netlist.spice")
     reported = (rep.get("environment") or {}).get("netlist_sha256")
     return ledger_append(run_id, {"event": "collected", "tag": req["tag"], "job": job["job"], "fleet_job_id": res.get("job_id"), "klt_exit": res.get("exit"),
