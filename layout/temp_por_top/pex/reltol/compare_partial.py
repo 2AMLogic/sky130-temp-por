@@ -882,7 +882,7 @@ def main() -> int:
         return cr.check_outputs(outputs)
     cr.output_dir().mkdir(exist_ok=True)
     for name in OUTPUTS:
-        (cr.output_dir() / name).write_text(outputs[name])
+        (cr.output_dir() / name).write_bytes(outputs[name].encode())
     print(f"wrote {', '.join(OUTPUTS)} into {cr.output_dir().relative_to(REPO)}")
     return 0
 

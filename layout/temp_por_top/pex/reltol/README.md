@@ -43,9 +43,12 @@ python3 -I $h/test_reltol_harness.py
 
 The one-corner requests are not a table in the harness. Every
 `pextb-grid/request-ramp-<rail>-<corner>.json` that is not a rail request is
-read as that corner's one-corner request, in name order, and `check_inputs`
-then verifies it is its rail's request narrowed to the corner its name says.
-A file under `pextb-grid/` that names neither a rail nor a corner is refused.
+read as that corner's one-corner request, and `check_inputs` then verifies the
+corner is on the control's grid and the file is its rail's request narrowed to
+it. They are taken in the order `fleet/submits.tsv` first attempts them, any
+never attempted following in name order. A request the ledger attempted, even
+one that launched nothing, must have its file. A file under `pextb-grid/` that
+names neither a rail nor a corner is refused.
 
 ## What a new record commits
 
@@ -71,15 +74,16 @@ not affected: nothing under `records/` was edited, moved or deleted.
 
 ## Scope: what is still per-window
 
-The fleet helpers (`fleet/submit-request.sh`, `chain-requests.sh`,
-`collect-legs.sh`, `fleet-condition.sh`, `fleet-holds.sh`,
+This is a partial implementation of #845, which stays open: only the two
+comparison harnesses are live. The fleet helpers (`fleet/submit-request.sh`,
+`chain-requests.sh`, `collect-legs.sh`, `fleet-condition.sh`, `fleet-holds.sh`,
 `install-collected.py`, `build_submits.py`, `fleet_jobs_index.py`,
-`merge_scratch.py`, `stop-rail.py`, `status.py`) stay per-window. They are
-the window's run evidence -- they embed the scratch directory, the pinned
-client and the chain layout the window ran -- and `build_submits.py` has no
-committed scratch to test against. A window that wants the live harness from
-its copied `install-collected.py` changes that copy's `load_harness()` to load
-`../../reltol/compare_partial.py` and call its `configure(record)`.
+`merge_scratch.py`, `stop-rail.py`, `status.py`) are still copied per window.
+That includes the reusable collection logic in `install-collected.py` and the
+separate corner table `build_submits.py` accepts submit timelines against;
+moving those here is the remaining work. A window that wants the live harness
+from its copied `install-collected.py` changes that copy's `load_harness()` to
+load `../../reltol/compare_partial.py` and call its `configure(record)`.
 
 ## Verification of the port (issue #845)
 
@@ -87,17 +91,15 @@ Against the sixth submit window, `records/20261226-195408-8c162f5e/`, the
 newest record with reports and derived files (the seventh ran no unit and
 holds no table):
 
-* `partial-comparison.tsv` and `summary.json` re-derive byte for byte.
-* `release-stability.tsv` re-derives as the same 31 rows. Its committed row
-  order is the sixth window's own harness copy's planning order, which that
-  record's `summary.json` `classifier_command` (name order) did not
-  reproduce: the record's own documented classifier command fails against its
-  own committed table. The live harness lists the one-corner reports in name
-  order, so its table is what that command prints, and its `--check` names the
-  committed table's drift as row order alone.
+* `compare_partial.py --check` passes: `partial-comparison.tsv`,
+  `release-stability.tsv` and `summary.json` re-derive byte for byte.
+* That record's `summary.json` `classifier_command` lists the reports in name
+  order, so it prints the same rows as the committed
+  `release-stability.tsv` with the rows of two one-corner reports swapped. That is
+  carried over unchanged from the window's own harness copy.
 * `compare_reltol.py` has never run on a whole grid (no rail has a `klt pex`
   report); its `--selftest` and `--exercise-on-control` pass on the seventh
   window's inputs.
 
-`test_reltol_harness.py` holds all of this, and CI runs it with every other
-`test_*.py`.
+`test_reltol_harness.py` holds the byte-for-byte check, and CI runs it with
+every other `test_*.py`.

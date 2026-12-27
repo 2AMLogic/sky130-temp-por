@@ -52,10 +52,11 @@ corner; its legs are then that corner's result and the rail report's legs there
 are a fleet repeat, refused if two completed runs of one leg disagree beyond
 ``REPEAT_RTOL``.  ``SUPPLEMENTARY`` is not a table in this file: it is derived
 from the record, every ``pextb-grid/request-ramp-<rail>-<corner>.json`` read
-as that corner's one-corner request, in name order, so the set is the record's
-own declaration and ``release-stability.tsv`` lists the reports in the order
-the record's README quotes for the classifier command.  A file under
-``pextb-grid/`` that names neither a rail nor a one-corner corner is refused.
+as that corner's one-corner request, so the set is the record's own
+declaration.  ``release-stability.tsv`` lists the reports in the order
+``fleet/submits.tsv`` first attempts them (name order without a ledger), and
+every attempted request must have its file.  A file under ``pextb-grid/`` that
+names neither a rail nor a one-corner corner is refused.
 A
 ``grid-*/fleet-jobs.json`` beside a report, written from the
 run's shard maps, names the job that ran each leg and is checked against the
@@ -329,6 +330,7 @@ def check_inputs(tb: bytes, tb_control: bytes, requests: dict, control_requests:
         rail = rail_of(corner)
         proc, temp = split_corner(corner)[0], int(split_corner(corner)[2][:-1])
         want = copy.deepcopy(control_requests[rail])
+        check(proc in want["corners"]["process"] and temp in want["corners"]["temperature_c"], f"pextb-grid/request-{name}.json: {corner} is not a corner of the control's {RAILS[rail]} grid")
         want["corners"]["process"] = [proc]
         want["corners"]["temperature_c"] = [temp]
         check(request == want, f"pextb-grid/request-{name}.json is not the {RAILS[rail]} request narrowed to {corner}")
@@ -881,10 +883,26 @@ def record_dir(name: str) -> Path:
     return path
 
 
+def ledger_requests(record: Path) -> list[str]:
+    """The requests ``fleet/submits.tsv`` records an attempt for, launched or not, in first-attempt order.  Empty
+    for a record with no submit ledger."""
+    table = record / "fleet" / "submits.tsv"
+    if not table.exists():
+        return []
+    header, *rows = [line.split("\t") for line in table.read_text().splitlines()]
+    column = header.index("request")
+    return list(dict.fromkeys(row[column] for row in rows))
+
+
 def derive_supplementary(record: Path) -> dict[str, str]:
-    """The record's one-corner requests, request name -> corner, in name order: every ``pextb-grid/request-*.json``
+    """The record's one-corner requests, request name -> corner, in the order ``fleet/submits.tsv`` first attempts
+    them (any never attempted follow, in name order): every ``pextb-grid/request-*.json``
     that is not a rail request, read as ``ramp-<rail>-<proc><temp>c``.  Each is a committed input, so the set is
-    the record's own declaration; ``check_inputs`` then verifies every one against the corner its name says."""
+    the record's own declaration; ``check_inputs`` then verifies every one against the corner its name says.
+    Every request the ledger attempted, rail or one-corner, must have its file."""
+    attempted = ledger_requests(record)
+    absent = [name for name in attempted if not (record / "pextb-grid" / f"request-{name}.json").is_file()]
+    check(not absent, f"fleet/submits.tsv records an attempt for a request with no file under pextb-grid/: {', '.join(absent)}")
     out: dict[str, str] = {}
     for path in sorted((record / "pextb-grid").glob("request-*.json")):
         name = path.stem.removeprefix("request-")
@@ -895,7 +913,8 @@ def derive_supplementary(record: Path) -> dict[str, str]:
         check(m["rail"] in RAILS, f"pextb-grid/{path.name} names no rail of the control")
         temp = -int(m["temp"]) if m["cold"] else int(m["temp"])
         out[name] = f"{m['proc']}/{RAILS[m['rail']]}/{temp}C"
-    return out
+    first = {name: i for i, name in enumerate(attempted)}
+    return {name: out[name] for name in sorted(out, key=lambda n: (first.get(n, len(first)), n))}
 
 
 def configure(record: Path | str, input_origin: str | None = None, control: str | None = None) -> tuple[Path, str, str | None]:
@@ -905,8 +924,8 @@ def configure(record: Path | str, input_origin: str | None = None, control: str 
     global RECORD, INPUT_ORIGIN_RECORD, CONTROL_RECORD
     if isinstance(record, Path):
         RECORD = record.resolve()
-        if not RECORD.is_dir():  # a bare record name, given as ``--record 20261226-195408-8c162f5e``
-            RECORD = record_dir(RECORD.name)
+        if len(record.parts) == 1 and not RECORD.is_dir():  # a bare record name; a missing path is never looked up
+            RECORD = record_dir(record.name)
         check(RECORD.parent == RECORDS.resolve() and RECORD.is_dir(), f"{record} is not a record directory under {RECORDS.relative_to(REPO)}")
     else:
         RECORD = record_dir(record)
@@ -1074,11 +1093,16 @@ def selftest() -> int:
         bad["corners"]["temperature_c"] = sorted({-40, 27, 125})
         failures += _expect_error("one-corner request over three temperatures", lambda: check_inputs(tb, tb_control, requests, control, {name: bad}), "narrowed to")
         failures += _expect_error("request that names no one-corner run", lambda: check_inputs(tb, tb_control, requests, control, {"ramp-3p630-sf125c": narrowed}), "names no one-corner run")
+        SUPPLEMENTARY["ramp-2p970-tt127c"] = "tt/2.970V/127C"
+        outside = copy.deepcopy(control["2p970"])
+        outside["corners"]["process"] = ["tt"]
+        outside["corners"]["temperature_c"] = [127]
+        failures += _expect_error("one-corner request off the control's grid", lambda: check_inputs(tb, tb_control, requests, control, {"ramp-2p970-tt127c": outside}), "not a corner of the control")
     finally:
         SUPPLEMENTARY.clear()
         SUPPLEMENTARY.update(saved)
 
-    # ``SUPPLEMENTARY`` is read off the record: every request that is not a rail's, by its name, in name order;
+    # ``SUPPLEMENTARY`` is read off the record: every request that is not a rail's, by its name, in ledger then name order;
     # a name that names neither is refused, and so is a rail the control does not have.
     with tempfile.TemporaryDirectory() as tmp:
         grid = Path(tmp) / "pextb-grid"
@@ -1090,6 +1114,17 @@ def selftest() -> int:
         if got != want:
             print(f"selftest: derive_supplementary gives {got}, expected {want}")
             failures += 1
+        ledger = Path(tmp) / "fleet" / "submits.tsv"
+        ledger.parent.mkdir()
+        ledger.write_text("request\tattempt\nramp-3p630-ttn40c\t1\nramp-3p300\t1\nramp-3p300-ff27c\t1\nramp-3p630-ttn40c\t2\n")
+        got = list(derive_supplementary(Path(tmp)))
+        order = ["ramp-3p630-ttn40c", "ramp-3p300-ff27c", "ramp-2p970-ffn40c", "ramp-3p630-sf125c"]
+        if got != order:
+            print(f"selftest: derive_supplementary orders {got}, expected {order}")
+            failures += 1
+        (grid / "request-ramp-3p300-ff27c.json").unlink()
+        failures += _expect_error("attempted request with no file", lambda: derive_supplementary(Path(tmp)), "no file under pextb-grid/: ramp-3p300-ff27c")
+        ledger.unlink()
         (grid / "request-ramp-2p970-ff.json").write_text("{}")
         failures += _expect_error("request naming no corner", lambda: derive_supplementary(Path(tmp)), "names neither a rail request nor a one-corner request")
         (grid / "request-ramp-2p970-ff.json").unlink()
@@ -1273,20 +1308,14 @@ def output_dir() -> Path:
 
 
 def check_outputs(outputs: dict[str, str]) -> int:
-    """Byte-compare the committed files with a fresh derivation; 0 when all agree, 1 on any drift.
-
-    A ``release-stability.tsv`` that drifts in row order alone is named as such: a record derived by its own copy
-    of the harness listed the one-corner reports in that copy's planning order, which the record's
-    ``summary.json`` ``classifier_command`` (name order) did not reproduce -- the sixth submit window's did not.
-    This harness lists them in name order, so the drift is in the committed table, not in the harness."""
+    """Byte-compare the committed files with a fresh derivation; 0 when all agree, 1 on any drift."""
     out = output_dir()
     drift = []
     for name in outputs:
         if not (out / name).exists():
             drift.append(f"DRIFT {name} (not committed)")
-        elif (out / name).read_text() != outputs[name]:
-            same_rows = name == "release-stability.tsv" and sorted((out / name).read_text().splitlines()) == sorted(outputs[name].splitlines())
-            drift.append(f"DRIFT {name} (same rows in another order: the record's own harness copy listed the one-corner reports in its planning order)" if same_rows else f"DRIFT {name}")
+        elif (out / name).read_bytes() != outputs[name].encode():
+            drift.append(f"DRIFT {name}")
     for line in drift:
         print(line)
     print("check: FAIL" if drift else "check: ok")
@@ -1324,7 +1353,7 @@ def main() -> int:
         return check_outputs(outputs)
     output_dir().mkdir(exist_ok=True)
     for name in OUTPUTS:
-        (output_dir() / name).write_text(outputs[name])
+        (output_dir() / name).write_bytes(outputs[name].encode())
     print(f"wrote {', '.join(OUTPUTS)} into {output_dir().relative_to(REPO)}")
     return 0
 

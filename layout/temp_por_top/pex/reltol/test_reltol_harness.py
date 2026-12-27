@@ -10,15 +10,12 @@ These tests hold it to the committed evidence:
 * both ``--exercise-on-control`` paths run end to end on the seventh submit
   window's inputs (the newest record), nothing written;
 * pointed at the sixth submit window (``20261226-195408-8c162f5e``, the
-  newest record with reports and derived files) the live harness re-derives
-  ``partial-comparison.tsv`` and ``summary.json`` byte for byte, and
-  ``release-stability.tsv`` as the same rows. That table's committed row
-  order is the sixth window's own harness copy's planning order, which the
-  record's ``summary.json`` ``classifier_command`` (name order) does not
-  reproduce -- the old copy was not self-consistent. The live harness lists
-  the one-corner reports in name order, so its table is the one the record's
-  own documented classifier command prints, and its ``--check`` names the
-  committed table's drift as row order alone.
+  newest record with reports and derived files) the live harness's ``--check``
+  passes: all three committed files re-derive byte for byte, the one-corner
+  reports listed in the order the record's ``fleet/submits.tsv`` first
+  attempts them;
+* a missing ``--record`` path writes nothing, a line-ending change is drift,
+  and a dropped request the ledger attempted is refused.
 
 Run: python3 -I layout/temp_por_top/pex/reltol/test_reltol_harness.py
 """
@@ -28,11 +25,13 @@ import contextlib
 import importlib.util
 import io
 import json
-import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
@@ -81,10 +80,10 @@ class RecordConfiguration(unittest.TestCase):
             with self.subTest(record=bad), self.assertRaises(cr.CheckError):
                 cr.configure(bad)
 
-    def test_supplementary_is_read_off_the_record_in_name_order(self):
+    def test_supplementary_is_read_off_the_record_in_ledger_order(self):
         cr.configure(Path(REPO / "layout" / "temp_por_top" / "pex" / "records" / SEVENTH))
         self.assertEqual(len(cr.SUPPLEMENTARY), 41)
-        self.assertEqual(list(cr.SUPPLEMENTARY), sorted(cr.SUPPLEMENTARY))
+        self.assertEqual(list(cr.SUPPLEMENTARY)[:2], ["ramp-2p970-ff27c", "ramp-2p970-tt125c"])  # the ledger's first two
         self.assertEqual(cr.SUPPLEMENTARY["ramp-2p970-ffn40c"], "ff/2.970V/-40C")
         self.assertEqual(cr.SUPPLEMENTARY["ramp-2p970-ttn40c"], "tt/2.970V/-40C")
         self.assertEqual(cr.SUPPLEMENTARY["ramp-3p300-ssn40c"], "ss/3.300V/-40C")
@@ -132,36 +131,41 @@ class SixthWindowPort(unittest.TestCase):
         paths = cp.default_paths()
         cls.outputs = cp.build(paths, *cp.load_docs(paths))
 
-    def test_partial_comparison_and_summary_are_byte_for_byte(self):
-        for name in ("partial-comparison.tsv", "summary.json"):
+    def test_the_three_files_are_byte_for_byte(self):
+        for name in cp.OUTPUTS:
             with self.subTest(file=name):
-                self.assertEqual((self.committed / name).read_text(), self.outputs[name])
+                self.assertEqual((self.committed / name).read_bytes(), self.outputs[name].encode())
         summary = json.loads(self.outputs["summary.json"])
         self.assertEqual(summary["record"], SIXTH)
         self.assertEqual(summary["legs_run"], 18)
 
-    def test_release_stability_is_the_same_rows_in_name_order(self):
-        committed = (self.committed / "release-stability.tsv").read_text()
-        self.assertEqual(sorted(committed.splitlines()), sorted(self.outputs["release-stability.tsv"].splitlines()))
-        self.assertNotEqual(committed, self.outputs["release-stability.tsv"])
-
-    def test_release_stability_is_what_the_records_own_classifier_command_prints(self):
-        """The three files agree with one another under the live harness; the committed table did not."""
-        command = shlex.split(json.loads((self.committed / "summary.json").read_text())["sources"]["classifier_command"])
-        self.assertEqual(command[:2], ["python3", "-I"])
-        proc = subprocess.run([sys.executable, "-I", *command[2:]], cwd=self.record, capture_output=True, text=True, check=True)  # the command is written for the record directory
-        self.assertEqual(proc.stdout, self.outputs["release-stability.tsv"])
-
-    def test_check_names_the_committed_tables_drift_as_row_order_alone(self):
+    def test_check_passes_from_the_command_line(self):
         proc = subprocess.run([sys.executable, "-I", str(HERE / "compare_partial.py"), "--record", SIXTH, "--input-origin", SIXTH_ORIGIN, "--check"], capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        self.assertEqual(proc.stderr, "")
-        lines = proc.stdout.splitlines()
-        self.assertEqual(lines[-1], "check: FAIL")
-        drift = [line for line in lines if line.startswith("DRIFT ")]
-        self.assertEqual(len(drift), 1, lines)
-        self.assertTrue(drift[0].startswith("DRIFT release-stability.tsv (same rows in another order"), drift[0])
+        self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "check: ok\n", ""))
 
+
+class DisposableRecords(unittest.TestCase):
+    """Failure paths on throwaway files; nothing under the repository's records/ is written."""
+
+    def test_missing_explicit_path_is_not_looked_up_by_name(self):
+        for module in (cp, cr):
+            with self.subTest(module=module.__name__), self.assertRaises(cr.CheckError):
+                module.configure(Path("missing-parent") / SIXTH)
+
+    def test_check_compares_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cr, "output_dir", lambda: Path(tmp)):
+            (Path(tmp) / "summary.json").write_bytes(b"{}\r\n")
+            code, out = quiet(cr.check_outputs, {"summary.json": "{}\n"})
+            self.assertEqual((code, out), (1, "DRIFT summary.json\ncheck: FAIL\n"))
+
+    def test_an_attempted_request_must_keep_its_file(self):
+        source = REPO / "layout" / "temp_por_top" / "pex" / "records" / SIXTH
+        with tempfile.TemporaryDirectory() as tmp:
+            for part in ("pextb-grid", "fleet"):
+                shutil.copytree(source / part, Path(tmp) / part)
+            (Path(tmp) / "pextb-grid" / "request-ramp-3p630-ssn40c.json").unlink()  # attempted, launched nothing
+            with self.assertRaisesRegex(cr.CheckError, "ramp-3p630-ssn40c"):
+                cr.derive_supplementary(Path(tmp))
 
 if __name__ == "__main__":
     unittest.main()
