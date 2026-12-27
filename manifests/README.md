@@ -41,8 +41,8 @@ the signoff report and attestations below. Flow and rationale: `sim/README.md`,
 `manifests/inventories/item-{1,8,9,10}.json` are `klt signoff --attest`
 inventories (schema in klayout-tools `docs/cli/signoff.md` → "Attesting items
 1, 8, 9 and 10"). Items 1, 9 and 10 have passing envelopes; item 8 does not
-yet (next section). Regenerate a passing envelope after changing anything it
-lists (a whitespace edit changes a hash):
+yet (see "Item 8 inventory" below). Regenerate a passing envelope after
+changing anything it lists (a whitespace edit changes a hash):
 
 ```sh
 klt signoff --attest 10 --inventory manifests/inventories/item-10.json \
@@ -67,6 +67,161 @@ gate. Marking a command `local_only` therefore makes `--check` runnable
 unconditionally in CI; it never makes a skipped command look like a passing
 one. See "CI: freshness is enforced, not remembered" below.
 
+### The pinned `klt` build
+
+Every `klt signoff` command in this file — regenerating an envelope, running a
+`--check`, rendering the report — runs on the build CI installs, so that an
+envelope re-attested locally records the `provenance.klt_version` CI checks
+against and is the one CI reproduces. The pin is an immutable Git revision,
+not a release (since #399). Install it into a throwaway virtual environment and
+**activate it in the shell you run these commands from**; every bare `klt` in
+this file means that one, not whatever the host has on `PATH`:
+
+```sh
+python3 -m venv /tmp/klt-pinned
+. /tmp/klt-pinned/bin/activate
+pip install "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e"
+klt --version
+# klt 0.10.14.dev1019+g5e4add8f2ab8
+```
+
+A new shell starts without the activation, so run the `.` line again there.
+
+`signoff-manifest.yml` pip-installs the same spec and asserts that version
+string; `pip` and `uvx` both install it as `0.10.14.dev1019+g5e4add8f2ab8`
+(each minted one side of the scratch merge below, and the two judgment
+envelopes came out byte-identical). `5e4add8f` is the merge of
+klayout-tools#10938, which added the per-file record format item 9 uses
+(klayout-tools#5945); the newest release, `v0.10.13`, predates it. The pin
+bump is therefore part of the migration and not incidental: at `0.10.13`,
+which has no `--records`, the migrated item 9 grades `unmet` /
+`unrecognized_envelope` and `t1_met_count` falls to 6. Item 9's inventory
+records the version under `pins.tools.klt`; under any other build its
+`pin klt` check fails and `-o` writes nothing. Bumping the pin is one PR:
+change the revision in the workflow, set `pins.tools.klt` to the new build's
+`klt --version`, re-attest item 9 with `--records`, re-pin item 9 in the
+manifest, re-attest item 10 for the workflow edit, and re-render. Move to a
+release as soon as one contains `5e4add8f`. Items 1 and 10 keep classic
+envelopes; re-attest them on the pinned build too, so `provenance.klt_version`
+matches and `--check` reports `build_drift: current` — a mismatch there is
+report-only, never a failure.
+
+### Item 9: per-file records that Git can merge (#399)
+
+Item 9's evidence is two files. `manifests/attestations/item-9.json` is a
+**judgment envelope** (`"kind": "generic-records"`): it records the cold
+start's outcome, one `dependency_binding` check per inventoried testbench and
+the PDK and tool pins, and it pins the inventory and names the records file.
+It carries **no counts and no per-file hashes**. Those live in
+`manifests/attestations/item-9.records`: one line per covered file —
+`{"path", "role", "sha256"}` — sorted by path with a blank line between
+entries, under a first line naming the inventory. The format is klayout-tools'
+`--records` (klayout-tools#5945, "Record format" in `docs/cli/signoff.md`).
+
+Why: the classic envelope carried each covered file's `content_hash` inside
+one positional `checks[]` array, so any two PRs that each edited a covered
+file — different files included — both rewrote that array and conflicted in
+`item-9.json` (PR #357 hit it four times), while the edited sources themselves
+auto-merged. Neither side's hash is right for the merged tree, and a
+hand resolution can silently drop hashes the other side renewed. In record
+format a PR that edits one covered file rewrites exactly that file's line,
+and the blank separator keeps neighbouring renewals off adjacent lines, so
+Git merges them.
+
+**After editing a covered file**, with the pinned build, from the repository
+root:
+
+```sh
+klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
+  --records manifests/attestations/item-9.records -o manifests/attestations/item-9.json
+git add manifests/attestations/item-9.records manifests/attestations/item-9.json
+klt signoff --manifest manifests/sky130-temp-por.json --format json \
+  > manifests/signoff-report.json
+git add manifests/signoff-report.json
+```
+
+The re-attestation runs the cold start (it needs xschem and the PDK) and
+writes only a passing pair. The grader reads the records file's contents from
+the working tree, but requires its path to be tracked in the Git index: a
+records file never added (or removed with `git rm --cached`) grades item 9
+`unmet` / `unverifiable_provenance` (`records_unreadable`). The `git add`
+before the render covers that; a modification to an already tracked records
+file is read whether or not it is staged. Nothing else moves: the judgment envelope and the
+manifest's `content_hash` (the inventory's own hash) stay byte-identical, so
+there is nothing to re-pin and the envelope does not appear in the diff. The
+report changes one line, that member's `content_hash` under item 9's
+`artifact_binding.members`.
+
+**What still conflicts.** Two PRs that renew the *same* line (both edit the
+same covered file); a change to the covered set (a file added, removed or
+renamed in the inventory moves the envelope's `attestation.covered` list and
+the inventory's hash, so the manifest pin moves too); the inventory itself;
+or a pair minted on different `klt` or KLayout builds (`provenance.klt_version`
+and `klayout_version` are envelope lines). That is the gate working, not a
+defect of the format. Resolve a conflicted source file as usual, then never
+hand-merge the evidence: regenerate on the merged tree, with the pinned build,
+
+```sh
+klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
+  --records manifests/attestations/item-9.records -o manifests/attestations/item-9.json
+git add manifests/attestations/item-9.records manifests/attestations/item-9.json
+# If the inventory changed: now copy the new envelope's
+# provenance.input.content_hash into evidence["9"].content_hash in
+# manifests/sky130-temp-por.json, before rendering.
+python3 -c 'import json; print(json.load(open("manifests/attestations/item-9.json"))["provenance"]["input"]["content_hash"])'
+klt signoff --manifest manifests/sky130-temp-por.json --format json \
+  > manifests/signoff-report.json
+git add manifests/sky130-temp-por.json manifests/signoff-report.json
+klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
+  --check manifests/attestations/item-9.json
+python3 manifests/check-citations.py
+python3 -c 'import json; r=json.load(open("manifests/signoff-report.json")); print([(i["status"], i.get("reason")) for i in r["items"] if i["id"] == 9], r["t1_met_count"])'
+```
+
+and commit only once `--check` prints `status: match`, `check-citations.py`
+exits `0` and the last command shows item 9 `met` (with `t1_met_count` at or
+above the floor CI enforces). `--check` alone is not enough: it does not read
+the manifest, so it prints `match` with a stale pin while the report grades
+item 9 `unmet` / `stale_evidence` and `check-citations.py` says `MISPINNED`.
+At the pinned
+build `--records` and `-o` rewrite a records file or envelope that still
+carries conflict markers; if a build refuses (`exit 1`, nothing written),
+take one side first (`git checkout --ours -- manifests/attestations/item-9.records
+manifests/signoff-report.json`) and rerun. `klt signoff --bound-by <path>…`
+names every inventory that binds a path, before the edit is made.
+
+**Measured on the migration commit (2026-12-27).** Two scratch branches each
+edited a different existing member (`sim/brownout-top/experiment.json`,
+`sim/brownout-top/run_brownout_campaign.py`, neighbouring entries in the
+sorted records file) and renewed, one through `uvx`
+and one through a `pip` venv. Each changed one line of the records file and
+one line of the report; the judgment envelope and the manifest were
+byte-identical on both sides. A plain `git merge` auto-merged the records file
+and the report without a conflict; on the merged tree `--check` returned
+`match`, a fresh render byte-matched, and `t1_met_count` stayed 7. Replaying
+the parents of the three merges that had conflicted on the classic envelope
+(`65e86c65`, `cb9f737a`, `f6fcd351`) with `git merge-tree` still reproduces
+`CONFLICT (content)` in `item-9.json`, so the format, not those PRs, was the
+cause. Negative controls, each staged so the grader sees it:
+
+| Change | `--check` item 9 | `klt signoff --manifest` grades item 9 |
+|---|---|---|
+| A covered file edited, its line not renewed | exit `3`, `drifted` (`records.<path>.sha256`) | `unmet` / `stale_evidence`, `t1_met_count` 6 |
+| A line's digest altered by hand | exit `3`, `drifted` | `unmet` / `stale_evidence`, `t1_met_count` 6 |
+| A covered member's line deleted, file left present | exit `3`, `drifted` (the missing line) | `unmet` / `unverifiable_provenance` (`records_incomplete`), `t1_met_count` 6 |
+| Records file on disk but path not in the index | `match` (it reads the working tree) | `unmet` / `unverifiable_provenance` (`records_unreadable`), `t1_met_count` 6 |
+
+Each `t1_met_count` 6 is under the committed floor of 7, so CI fails on the
+byte-compare and the floor even where `--check` alone would not. Two
+branches that renewed the *same* member's line (editing different lines of
+the file, which auto-merged) conflicted in the records file and the report;
+the regeneration above settled it — `match`, byte-matched, 7 met — while
+keeping one side's line instead drifted and graded `stale_evidence`.
+
+Items 1 and 10 keep their classic single envelopes; item 10 lists four files
+and rarely collides. The upstream conflict resolver and the fleet-wide
+migration command are klayout-tools#5946 and #5947.
+
 ### Item 8 inventory (committed; its attestation fails on purpose)
 
 `manifests/inventories/item-8.json` maps `docs/characterization-report.md`
@@ -79,17 +234,22 @@ check rather than disappearing. **No envelope is committed for it and the
 manifest does not cite item 8**: `klt signoff --attest 8` exits `3`
 (`status: fail`) and writes nothing, and a failing envelope could not be
 `--check`ed in CI, so neither the citation nor the CI step exists until the
-attestation passes. Re-run it from the repository root with the pinned build:
+attestation passes. Re-run it from the repository root with the pinned build
+(see "The pinned `klt` build" above):
 
 ```sh
-uvx --from "klayout-tools==0.9.2" klt signoff --attest 8 \
-  --inventory manifests/inventories/item-8.json --format json
+uvx --from "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e" \
+  klt signoff --attest 8 --inventory manifests/inventories/item-8.json --format json
 ```
 
 **Run of record (2026-12-23, `klt 0.9.2`, inventory
 `sha256:3e0fc8f8…566f`): exit `3`, 35/39 checks passed.** 1/1 `report`
 present, 15/15 cited envelopes present, 15/15 `envelope_checks` commands exit
-`0`, 4/8 rows cited. The four failing checks are all `citation` checks, one
+`0`, 4/8 rows cited. At the pinned build (`0.10.14.dev1019+g5e4add8f2ab8`,
+same inventory, 2026-12-27) it is exit `3`, 50/54: the same four rows fail
+their `citation` checks, and the 15 extra passing checks are this build's
+per-envelope `envelope` checks. The four failing checks are all `citation`
+checks, one
 per uncited row, each with the issue that owns closing it:
 
 | Failing row | Why no envelope is cited | Owner |
@@ -162,20 +322,21 @@ removing a snapshot fails that envelope's freshness check, shared by both
 rows. For the nine older `klt sim` envelopes
 the inventory names
 `python3 manifests/check-citations.py manifests/sky130-temp-por.json`, the
-citation gate CI already runs, because at the pinned `klt 0.9.2` neither
+citation gate CI already runs, because at `klt 0.9.2`, the build of the run
+of record, neither
 `klt sim` nor `klt yield` has a `--check` mode — `klt sim --check` first
-ships after 0.9.2 (klayout-tools#5821) and is not on PyPI yet — and even
-that check re-hashes the recorded `netlist_closure` path, which here is a
+ships after 0.9.2 (klayout-tools#5821) — and even that check re-hashes the
+recorded `netlist_closure` path, which here is a
 gitignored `sim/build/` path absent from a clean checkout (on `klt
 0.10.1.dev84` it reports `drifted` / `indeterminate`, "closure file not
-found"). `check-citations.py` therefore confirms each sim envelope is
+found"), so the pinned build does not change the choice. `check-citations.py` therefore confirms each sim envelope is
 readable exactly as the manifest cites it and that every recorded artifact
 hash and manifest pin is fresh; **it re-hashes nothing inside a `klt sim`
 envelope.** The committed netlist snapshot for each of those nine reports
 (`sim/<experiment>/netlist-snapshots/<run>/<variant>_<rate>.spice`) does hash
 to the envelope's recorded `provenance.input.content_hash` — 9/9 verified by
 hand on 2026-12-03 — but no committed command checks that pairing; the
-verb-native fix is klayout-tools#8865. At the pin an
+verb-native fix is klayout-tools#8865. At 0.9.2 an
 owned gap cannot be declared in the inventory either (`uncited_rows`,
 klayout-tools#5856, landed after 0.9.2 and is refused as an unknown field at
 0.9.2), so the four rows fail `citation` outright.
@@ -259,10 +420,14 @@ Raw outputs of a *new* campaign go to the artifact store as described above.
 
 ## Regenerate
 
-From the repo root (evidence paths in the manifest are repo-root-relative
-and the command resolves them against the process cwd):
+From the repo root, with the pinned build ("The pinned `klt` build" above;
+evidence paths in the manifest are repo-root-relative and the command
+resolves them against the process cwd). Item 9's records file must be tracked
+in the Git index (its contents are read from the working tree), so add it
+before rendering:
 
 ```sh
+git add manifests/attestations/item-9.records
 klt signoff --manifest manifests/sky130-temp-por.json --format json \
   > manifests/signoff-report.json
 ```
@@ -517,7 +682,8 @@ part of the claim and travel with it):
   `.github/scripts/check_characterization_coverage.py` so every `sim/`
   experiment with records is cited), and since #459 it has a `klt signoff
   --attest 8` inventory (`inventories/item-8.json`, see "Item 8 inventory"
-  above) — but that attestation fails (35/39 checks; four rows cite no
+  above) — but that attestation fails (35/39 checks at `klt 0.9.2`, 50/54 at
+  the pinned build; four rows cite no
   envelope), so there is no envelope to cite and item 8 stays `unmet`. The
   report itself states FAILs and gaps as such; it is not a passing check and
   is not cited pretend-adjacent.
@@ -525,27 +691,35 @@ part of the claim and travel with it):
   pinned to its inventory by content hash. The inventories live in
   `manifests/inventories/`; the passing envelopes `klt signoff --attest N
   --inventory ... -o` produced live in `manifests/attestations/`.
-  - **Item 9** (`item-9.json`, 53/53 checks): 50 files present (every
-    `sim/*/experiment.json`, testbench schematic or `.spice`, campaign
-    runner, the corner runner, `sim/pdk.json`, `spiceinit`, `xschemrc`), the
-    cold start, and the PDK/tool pins. `sim/pdk.json` is inventoried, so a PDK
-    re-pin (#188) changes its hash and the next `--check` drifts until the
-    envelope is regenerated. **Limits:** the cold start is
+  - **Item 9** (`item-9.json` + `item-9.records`, record format since #399):
+    50 files present (every `sim/*/experiment.json`, testbench schematic or
+    `.spice`, campaign runner, the corner runner, `sim/pdk.json`,
+    `spiceinit`, `xschemrc`), the cold start, and the PDK/tool pins —
+    104/104 checks at the last re-attestation, of which the 54 judgments are
+    committed in the envelope and the 50 file hashes one line each in the
+    records file. The envelope also lists the covered set, so two PRs that
+    edit different covered files merge without touching it — see "Item 9:
+    per-file records that Git can merge" above for the format, the renewal
+    commands and the measured merge. `sim/pdk.json` is inventoried, so a PDK
+    re-pin (#188) changes its line and the next `--check` drifts until the
+    records are renewed. **Limits:** the cold start is
     `python3 sim/bin/corner-run.py sim/bias-core-smoke --dry-run`. It netlists
     the testbench with xschem and prints the corner list and one deck. It does
     **not** run ngspice, so it shows the harness starts cold, not that any
     result is right (the PVT-corner results are in `sim/*/records/`, graded by
     no klt check). The `pins` block (PDK `f6eeac7…`, ngspice 46, xschem
-    3.4.7, klt 0.9.2) is recorded as claimed (the current-pin records ran on
-    fleet ngspice-47); klt checks it is non-empty, not that
-    the installed tools match. The cold start needs xschem and the PDK, so it is
+    3.4.7, klt `0.10.14.dev1019+g5e4add8f2ab8`) is recorded as claimed (the
+    current-pin records ran on fleet ngspice-47); klt checks the block is
+    non-empty and, for the `klt` entry only, that it names the running build —
+    not that the installed PDK, ngspice or xschem match. The cold start needs
+    xschem and the PDK, so it is
     marked `"local_only": true` and is **never run under `--check` on any
     host**; re-attesting runs it, as does `python3 sim/bin/corner-run.py
     sim/bias-core-smoke --dry-run` on its own. CI does re-attest the rest of
-    the envelope unconditionally (since #303): all 50 files this envelope
-    recorded a hash for are re-hashed — which is how 8 of them were found
-    stale on `main` — and the inventory pin, the check count and every
-    committed outcome are diffed.
+    the evidence unconditionally (since #303): all 50 files are re-hashed and
+    their lines compared, and the judgment envelope, the inventory pin and
+    every committed outcome are diffed — which is how 8 of them were found
+    stale on `main` while the envelope was still one file.
   - **Item 10** (`item-10.json`, 10/10 checks): `spec/target-spec.md` (the ratified rows), `LICENSE` and
     both workflows present, plus six stdlib-only audit commands
     `self-checks.yml` also runs (netlist pinout invariants, JSON
@@ -668,7 +842,8 @@ signoff citation.
 push/PR:
 
 1. installs the **same pinned `klt` build** the committed report was
-   rendered with (a `pip install` of the released klayout-tools version — the
+   rendered with (a `pip install` of the immutable Git revision named under
+   "The pinned `klt` build" above, asserted by its version string — the
    tier skeleton is bundled inside the installed package, so a checklist
    change like the 2026-09-17 item-11 addition only reaches this repo
    through a deliberate pin bump),
@@ -685,7 +860,10 @@ push/PR:
    inventory lists (4 + 50 + 17 = 71 today) and diffs the whole envelope:
    the input pin (item 1: the aggregate over its sources and inventory;
    items 9 and 10: the inventory file's hash), the check count, and every
-   committed check outcome. So
+   committed check outcome. For item 9, in record format, `--check` reads
+   the format off the committed envelope and compares `item-9.records` line
+   by line beside the judgment envelope: a changed, missing or extra line is
+   one `drift[]` entry naming the member (`records.<path>.sha256`). So
    an edit to any attested design source, testbench or hygiene file that
    lands without a re-attestation turns this job red.
 
@@ -711,7 +889,8 @@ push/PR:
    - re-attest, which does run them (and refuses to write a failing
      envelope): `klt signoff --attest 1 --inventory
      manifests/inventories/item-1.json -o manifests/attestations/item-1.json`
-     (likewise `--attest 9`); or
+     (for item 9, the `--records` command under "Item 9: per-file records",
+     which renews the records file beside the envelope); or
    - run them directly: `python3 design/netlist.py --check` and
      `python3 sim/bin/corner-run.py sim/bias-core-smoke --dry-run`.
 

@@ -25,11 +25,16 @@ jobs:
           python-version: "3.12"
 
       - name: Install the pinned klt build the committed report was rendered with
+        # An immutable Git revision rather than a release: item 9's per-file
+        # attestation records (--records, klayout-tools#5945) merged in
+        # 2AMLogic/klayout-tools#10938 after v0.10.13, the newest release, and
+        # no release carrying them has shipped. The inventory's pins.tools.klt
+        # is this build's installed version (manifests/README.md).
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "klayout-tools==0.9.2" packaging
+          python -m pip install "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e" packaging
           klt --version
-          test "$(klt --version)" = "klt 0.9.2"
+          test "$(klt --version)" = "klt 0.10.14.dev1019+g5e4add8f2ab8"
 
       - name: Netlist export pins klt >= 0.9.2 and passes klt's own path/provenance flags
         run: python3 -I design/test_netlist_klt_version.py
@@ -88,7 +93,7 @@ jobs:
           klt signoff --attest 10 --inventory manifests/inventories/item-10.json \
             --check manifests/attestations/item-10.json
 
-      - name: Re-attest item 9 (testbenches shipped) against its committed envelope
+      - name: Re-attest item 9 (testbenches shipped) against its committed envelope and per-file records
         run: |
           # The cold-start command needs xschem and the sky130 PDK, which this
           # runner has not. It is marked "local_only": true in the inventory, so
@@ -96,6 +101,12 @@ jobs:
           # the committed outcome -- never as passed -- while still re-hashing
           # every inventoried file and diffing the whole envelope. The step
           # therefore runs unconditionally: no toolchain guard, no silent skip.
+          #
+          # Item 9 is in record format (manifests/attestations/item-9.records,
+          # one content-pinned line per covered file; klayout-tools#5945), which
+          # --check reads off the committed envelope: it compares that file
+          # line by line beside the judgment envelope, so an edit to a covered
+          # file that lands without its renewed line turns this job red.
           klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
             --check manifests/attestations/item-9.json
 
