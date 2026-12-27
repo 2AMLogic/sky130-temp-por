@@ -14,6 +14,8 @@ These tests hold it to the committed evidence:
   passes: all three committed files re-derive byte for byte, the one-corner
   reports listed in the order the record's ``fleet/submits.tsv`` first
   attempts them;
+* each committed request file is read once, and every leg check takes the very
+  parsed request the control check validated (issue #851);
 * a missing ``--record`` path writes nothing, a line-ending change is drift,
   and a dropped request the ledger attempted is refused.
 
@@ -142,6 +144,55 @@ class SixthWindowPort(unittest.TestCase):
     def test_check_passes_from_the_command_line(self):
         proc = subprocess.run([sys.executable, "-I", str(HERE / "compare_partial.py"), "--record", SIXTH, "--input-origin", SIXTH_ORIGIN, "--check"], capture_output=True, text=True)
         self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "check: ok\n", ""))
+
+    def test_each_committed_request_is_read_once(self):
+        """``load_docs`` parses every request file once (#851): two parsed copies of one request could differ if the
+        file changed between the readings."""
+        reads: list[Path] = []
+        read_text = Path.read_text
+
+        def counting(path, *args, **kwargs):
+            reads.append(path)
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counting):
+            paths = cp.default_paths()
+            cp.load_docs(paths)
+        declared = sorted([*paths["requests"].values(), *paths["supp_requests_all"].values()])
+        self.assertEqual(len(declared), len(cr.RAILS) + len(cr.SUPPLEMENTARY))
+        self.assertEqual(sorted(path for path in reads if path in declared), declared)
+
+    def test_every_leg_check_takes_the_request_the_control_check_validated(self):
+        """The ``klt pex`` legs, the rail ``klt sim`` leg and a one-corner ``klt sim`` leg that has no report are
+        each held to the very object ``check_run_inputs`` validated against the control (#851)."""
+        paths = cp.default_paths()
+        docs, expect = cp.load_docs(paths)
+        one_corner, side = "ramp-2p970-ff27c", "schematic"
+        self.assertNotIn(one_corner, docs["supp"])
+        key = (cp.grid_name(one_corner), side)
+        docs["sim"][key] = {}
+        for part, name in (("sim", cp.sim_report_name(*key)), ("sim_requests", f"grid-{key[0]}/{side}-request.json"), ("sim_testbenches", f"grid-{key[0]}/{side}-dut-testbench.spice"), ("sim_launch", f"grid-{key[0]}/{side}.batch-receipt.json")):
+            paths[part][key] = self.record / name
+        seen = {}
+        real = cp.check_sim_report
+
+        def dispatched(doc, grid, side, tb_lines, testbench, request, base, launch):
+            seen[(grid, side)] = base
+            if (grid, side) == key:
+                raise cr.CheckError("synthetic dispatch")
+            return real(doc, grid, side, tb_lines, testbench, request, base, launch)
+
+        def committed(grid):
+            return docs["requests"][grid] if grid in cr.RAILS else docs["supp_requests_all"][f"ramp-{grid}"]
+
+        with mock.patch.object(cp, "check_leg_inputs", wraps=cp.check_leg_inputs) as leg_checks, mock.patch.object(cp, "check_sim_report", dispatched), self.assertRaisesRegex(cr.CheckError, "synthetic dispatch"):
+            cp.build(paths, docs, expect)
+        self.assertEqual(len(leg_checks.call_args_list), 2 * len(docs["supp"]) + len(docs["sim"]) - 1)
+        for call in leg_checks.call_args_list:
+            self.assertIs(call.args[5], committed(call.args[4].parent.name.removeprefix("grid-")))
+        self.assertEqual(sorted(seen), sorted(docs["sim"]))
+        for (grid, _), base in seen.items():
+            self.assertIs(base, committed(grid))
 
 
 class DisposableRecords(unittest.TestCase):
