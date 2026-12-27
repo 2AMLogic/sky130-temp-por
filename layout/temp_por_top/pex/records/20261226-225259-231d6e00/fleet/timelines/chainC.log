@@ -1,0 +1,5 @@
+STOP removed at 2026-12-26T23:14:50Z
+2026-12-26T23:15:00Z single chain started (two synchronized chains stopped 23:05: they counted each other's waiting launch)
+2026-12-26T23:15:00Z starting ramp-2p970-tt125c
+2026-12-27T00:12:37Z STOP written: last attempts are chain C attempt 8 (tt125c) and chain D attempt 2 (ttn40c); no new attempt after them so a late admission can finish and be collected
+2026-12-27T00:12:42Z stop while waiting for ramp-2p970-tt125c submit; later requests not started

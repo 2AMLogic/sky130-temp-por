@@ -1,0 +1,4 @@
+2026-12-26T23:57:35Z second chain started from the far end of the list: the 23:56 status read shows the in-flight vCPU is four armed request- holds, not this run's own waiting launch
+2026-12-26T23:57:35Z starting ramp-2p970-ttn40c
+2026-12-27T00:12:37Z STOP written (see chainC.log)
+2026-12-27T00:12:46Z stop while waiting for ramp-2p970-ttn40c submit; later requests not started

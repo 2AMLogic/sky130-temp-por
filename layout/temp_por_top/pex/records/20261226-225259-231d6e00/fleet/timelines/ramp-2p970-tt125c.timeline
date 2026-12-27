@@ -1,0 +1,20 @@
+runner pid=3179681  name=ramp-2p970-tt125c start 2026-12-26T22:53:17Z
+submit attempt 1 start 2026-12-26T22:53:17Z
+submit attempt 1 exit=1 2026-12-26T23:03:44Z
+submit attempt 2 start 2026-12-26T23:04:00Z
+submit attempt 2 exit=143 2026-12-26T23:05:57Z
+deadline/STOP reached before attempt 3 2026-12-26T23:06:16Z
+runner pid=535482 (resumed) name=ramp-2p970-tt125c start 2026-12-26T23:15:00Z
+submit attempt 3 start 2026-12-26T23:15:00Z
+submit attempt 3 exit=1 2026-12-26T23:25:39Z
+submit attempt 4 start 2026-12-26T23:25:54Z
+submit attempt 4 exit=1 2026-12-26T23:36:29Z
+submit attempt 5 start 2026-12-26T23:36:41Z
+submit attempt 5 exit=1 2026-12-26T23:47:13Z
+submit attempt 6 start 2026-12-26T23:47:30Z
+submit attempt 6 exit=1 2026-12-26T23:57:54Z
+submit attempt 7 start 2026-12-26T23:58:12Z
+submit attempt 7 exit=1 2026-12-27T00:08:38Z
+submit attempt 8 start 2026-12-27T00:08:48Z
+submit attempt 8 exit=1 2026-12-27T00:19:11Z
+deadline/STOP reached before attempt 9 2026-12-27T00:19:23Z
