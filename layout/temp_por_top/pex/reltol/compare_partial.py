@@ -85,6 +85,7 @@ def _load(name: str, path: Path):
 
 cr = _load("compare_reltol", HERE / "compare_reltol.py")
 CheckError = cr.CheckError
+check_collector_pin = cr.check_collector_pin
 FAILURES = (CheckError, KeyError, IndexError, ValueError, TypeError, OSError, ZeroDivisionError, AttributeError)
 
 
@@ -112,6 +113,8 @@ SCHEMATIC_DUT = RECORDS / "20261124-092216-9307a231" / "grid" / "artifacts" / "s
 SCHEMATIC_DUT_NAME = "schematic-dut.flat.spice"
 #: Shard states of a unit that was never launched.
 UNLAUNCHED_STATES = frozenset({"pending", "submitted"})
+#: Records whose committed ``classifier_command`` was written in name order; their bytes are kept.
+NAME_ORDERED_COMMAND = frozenset({"20261226-195408-8c162f5e"})
 OUTPUTS = ("partial-comparison.tsv", "release-stability.tsv", "summary.json")
 NOT_RUN = "not_run"
 COLUMNS = (
@@ -162,10 +165,6 @@ def check_worker_inputs(remote: dict, testbench: bytes, side: str, request: str,
     want = [deck, expect["dut_sha256"][side]]
     got = [entry.get("sha256") for entry in remote.get("runner_netlist_closure") or []]
     check(got == want, f"{label}: the worker staged {got}, the intended deck and DUT are {want}")
-
-
-def check_collector_pin(doc: dict, pin: str, label: str) -> None:
-    check(str((doc.get("provenance") or {}).get("klt_git_commit") or "").startswith(pin), f"{label}: the collecting client is not the layout/pdk.json pin {pin}")
 
 
 def never_launched(shard: dict | None, job: dict | None) -> bool:
@@ -251,7 +250,7 @@ def sim_corner(doc: dict, corner: str) -> dict:
 
 
 def collector_pin() -> str:
-    return json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
+    return cr.replay_binding()["collector_pin"]
 
 
 def check_leg_inputs(label: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict) -> None:
@@ -273,6 +272,19 @@ def check_leg_inputs(label: str, side: str, tb_lines: list[str], testbench: Path
         check("netlist_source" not in leg_request, f"{label}: schematic request names a netlist_source")
 
 
+def check_report_corners(doc: dict, name: str, base: dict, label: str) -> None:
+    """A report's corners are exactly its committed request's: a measurement is never credited to a corner the
+    request does not name, and a corner's own fields agree with its id."""
+    volt = RAILS[name.split("-")[0]]
+    want = sorted(f"{p}/{volt}/{t}C" for p in base["corners"]["process"] for t in base["corners"]["temperature_c"])
+    records = doc.get("corners") or []
+    got = sorted(str(r.get("corner_id")) for r in records)
+    check(got == want, f"{label}: reports corners {got}, the committed request names {want}")
+    for r in records:
+        process, _, temp = cr.split_corner(r["corner_id"])
+        check(r.get("process", process) == process and f"{r.get('temperature_c', temp[:-1])}C" == temp, f"{label}: {r['corner_id']} records process {r.get('process')} at {r.get('temperature_c')} C")
+
+
 def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict, launch: Path) -> dict[int, str]:
     """The fail-closed checks on one leg's ``klt sim`` report; returns shard index -> job id. ``launch`` is the
     leg's shard map (a sharded rail leg) or its launch receipt (an unsharded one-corner leg)."""
@@ -281,6 +293,7 @@ def check_sim_report(doc: dict, name: str, side: str, tb_lines: list[str], testb
     check((doc.get("environment") or {}).get("netlist_sha256") == cr.sha256_file(testbench), f"{label}: the fleet's netlist_sha256 is not the committed testbench's")
     check(((doc.get("provenance") or {}).get("input") or {}).get("content_hash") == f"sha256:{cr.sha256_file(testbench)}", f"{label}: the worker's input content hash is not the committed testbench's")
     check_collector_pin(doc, collector_pin(), label)
+    check_report_corners(doc, name, base, label)
     jobs = sim_fleet(doc)
     check(jobs, f"{label}: records no fleet job")
     launch_doc = json.loads(launch.read_text())
@@ -466,6 +479,8 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
         "uic_at_run_legs": cr.count(s for r in run_legs for s in control_cards(r["corner"], r["leg"])),
         "reltol_run_legs": cr.count(s for r in run_legs for s in found[(r["corner"], r["leg"])]["cards"]),
     }
+    # The command lists the one-corner reports in the order ``release-stability.tsv`` holds them.
+    command_order = sorted(docs["supp"]) if RECORD.name in NAME_ORDERED_COMMAND else list(docs["supp"])
     summary = {
         "record": RECORD.name,
         "control": CONTROL_RECORD,
@@ -475,7 +490,7 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
             "one_corner_reports": sorted(docs["supp"]),
             "leg_reports": [sim_report_name(n, s) for n, s in docs["sim"]],
             "classifier_command": "python3 -I ../../release_stability.py "
-            + " ".join([supp_report_name(n) for n in sorted(docs["supp"])] + [f"{leg}={sim_report_name(r, s)}" for r, s in docs["sim"] for leg in [s]]),
+            + " ".join([supp_report_name(n) for n in command_order] + [f"{leg}={sim_report_name(r, s)}" for r, s in docs["sim"] for leg in [s]]),
         },
         "legs_run": len(run_legs),
         "legs_not_run": 2 * len(corners) - len(run_legs),
@@ -518,7 +533,7 @@ def build(paths: dict, docs: dict, expect: dict) -> dict[str, str]:
         "partial-comparison.tsv": cr.render_tsv(COLUMNS, table),
         "release-stability.tsv": stability,
         "summary.json": json.dumps(summary, indent=2, sort_keys=True) + "\n",
-    }
+    } | cr.binding_output()
 
 
 def launched_legs(grid: Path) -> dict[str, list[str]]:
@@ -548,6 +563,7 @@ def launched_legs(grid: Path) -> dict[str, list[str]]:
 
 def report_keys(reports: Path) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     """(grid names, one-corner requests with a ``klt pex`` report, rail or one-corner legs with a ``klt sim`` report)."""
+    cr.check_declared_grids(reports)
     present = list(cr.SUPPLEMENTARY)
     names = [*RAILS, *(grid_name(n) for n in present)]
     supp = [n for n in present if (reports / supp_report_name(n)).exists()]
@@ -680,7 +696,7 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "supp_request_rels": {n: (rel / "pextb-grid" / f"request-{n}.json").as_posix() for n in paths["supp_requests"]},
         "tb_sha256": cr.sha256_bytes(docs["tb"]),
         "extraction_sha256": cr.sha256_file(paths["extraction"]),
-        "layout_sha256": cr.sha256_file(paths["layout"]),
+        "layout_sha256": cr.replay_binding()["layout_sha256"],
         "deck_testbench": docs["tb"],
         "dut_sha256": {"schematic": cr.sha256_file(paths["schematic_dut"]), "extracted": cr.sha256_file(paths["extraction"])},
     }
@@ -881,9 +897,9 @@ def main() -> int:
     if args.check:
         return cr.check_outputs(outputs)
     cr.output_dir().mkdir(exist_ok=True)
-    for name in OUTPUTS:
-        (cr.output_dir() / name).write_bytes(outputs[name].encode())
-    print(f"wrote {', '.join(OUTPUTS)} into {cr.output_dir().relative_to(REPO)}")
+    for name, text in outputs.items():
+        (cr.output_dir() / name).write_bytes(text.encode())
+    print(f"wrote {', '.join(outputs)} into {cr.output_dir().relative_to(REPO)}")
     return 0
 
 

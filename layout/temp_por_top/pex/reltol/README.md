@@ -32,7 +32,8 @@ python3 -I $h/compare_partial.py --selftest
 python3 -I $h/test_reltol_harness.py
 ```
 
-* `--record` is the record directory, or its name alone.
+* `--record` is the record directory, or its name alone. Only an argument with
+  no path separator is looked up as a name: a missing `./<record>` is refused.
 * `--input-origin` names the record whose `pextb-grid/` this record's inputs
   were copied from. A report's `request.path` may name that record's copy of a
   request only when it is byte-identical to this record's; the request's
@@ -48,7 +49,15 @@ corner is on the control's grid and the file is its rail's request narrowed to
 it. They are taken in the order `fleet/submits.tsv` first attempts them, any
 never attempted following in name order. A request the ledger attempted, even
 one that launched nothing, must have its file. A file under `pextb-grid/` that
-names neither a rail nor a corner is refused.
+names neither a rail nor a corner is refused, and so is a `grid-*` file or
+directory that no request declares. A `klt sim` report must name exactly its
+request's corners.
+
+Reports are held to the collector pin (`layout/pdk.json`) and layout stream of
+the revision that produced the record, not today's. The first derivation of a
+record writes both to `comparison/replay-binding.json`, which is committed with
+the tables; the sixth and seventh windows, which predate it, are listed in
+`compare_reltol.HISTORICAL_BINDINGS`.
 
 ## What a new record commits
 
@@ -95,8 +104,9 @@ holds no table):
   `release-stability.tsv` and `summary.json` re-derive byte for byte.
 * That record's `summary.json` `classifier_command` lists the reports in name
   order, so it prints the same rows as the committed
-  `release-stability.tsv` with the rows of two one-corner reports swapped. That is
-  carried over unchanged from the window's own harness copy.
+  `release-stability.tsv` with the rows of two one-corner reports swapped. Those
+  historical bytes are kept; a new record's command lists the reports in the
+  table's order.
 * `compare_reltol.py` has never run on a whole grid (no rail has a `klt pex`
   report); its `--selftest` and `--exercise-on-control` pass on the seventh
   window's inputs.

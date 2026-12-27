@@ -93,6 +93,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -105,6 +106,13 @@ REPO = PEX.parents[2]
 RECORDS = PEX / "records"
 
 DEFAULT_CONTROL_RECORD = "20261223-203840-fcec3c14"
+#: A later record's producing-revision binding, committed beside its derived tables.
+BINDING = "replay-binding.json"
+#: The producing-revision binding of the records committed before ``BINDING`` existed (sixth and seventh windows).
+HISTORICAL_BINDINGS = {
+    name: {"collector_pin": "ae519b7923a1", "layout_sha256": "ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813"}
+    for name in ("20261226-195408-8c162f5e", "20261226-225259-231d6e00")
+}
 #: The record that holds the committed extraction every run of this series used.
 EXTRACTION_RECORD = "20261223-132003-c70cdfd1"
 RAILS = {"2p970": "2.970V", "3p300": "3.300V", "3p630": "3.630V"}
@@ -867,7 +875,7 @@ def build(docs: dict, expect: dict, classifier) -> dict[str, str]:
         "reltol-comparison.tsv": render_tsv(COLUMNS, table),
         "release-stability.tsv": stability,
         "summary.json": json.dumps(summary, indent=2, sort_keys=True) + "\n",
-    }
+    } | binding_output()
 
 
 def collected_supp(record: Path, planned: list[str]) -> dict[str, Path]:
@@ -917,18 +925,56 @@ def derive_supplementary(record: Path) -> dict[str, str]:
     return {name: out[name] for name in sorted(out, key=lambda n: (first.get(n, len(first)), n))}
 
 
+def check_declared_grids(reports: Path) -> None:
+    """Every ``grid-*`` entry under ``reports`` belongs to a rail or a declared one-corner request: a collected job
+    whose request is gone is refused, never silently left out."""
+    names = [*RAILS, *(n.replace("ramp-", "") for n in SUPPLEMENTARY)]
+    known = {f"grid-{n}" for n in names} | {f"grid-{n}-{side}.klt-sim.report.json" for n in names for side in SIDES}
+    unmatched = sorted(path.name for path in reports.glob("grid-*") if path.name not in known)
+    check(not unmatched, f"collected files that no request under pextb-grid/ declares: {', '.join(unmatched)}")
+
+
+def current_binding() -> dict[str, str]:
+    """The collector pin and layout stream of this checkout."""
+    pin = json.loads((REPO / "layout" / "pdk.json").read_text())["klt_commit_pin"]
+    return {"collector_pin": pin, "layout_sha256": sha256_file(REPO / "layout" / "temp_por_top" / "temp_por_top.gds")}
+
+
+def replay_binding() -> dict[str, str]:
+    """What the record's reports are held to: the collector pin and layout stream of its producing revision, so a
+    later upgrade does not turn committed evidence into drift.  The records that predate this file are listed in
+    ``HISTORICAL_BINDINGS``; a later record commits ``comparison/replay-binding.json``, which its first derivation
+    writes from the checkout."""
+    if RECORD.name in HISTORICAL_BINDINGS:
+        return HISTORICAL_BINDINGS[RECORD.name]
+    committed = output_dir() / BINDING
+    if not committed.is_file():
+        return current_binding()
+    binding = json.loads(committed.read_text())
+    check(sorted(binding) == ["collector_pin", "layout_sha256"], f"{BINDING}: keys are {sorted(binding)}")
+    check(re.fullmatch(r"[0-9a-f]{12,40}", str(binding["collector_pin"])) is not None, f"{BINDING}: {binding['collector_pin']!r} is not a commit pin")
+    return binding
+
+
+def binding_output() -> dict[str, str]:
+    return {} if RECORD.name in HISTORICAL_BINDINGS else {BINDING: json.dumps(replay_binding(), indent=2, sort_keys=True) + "\n"}
+
+
+def check_collector_pin(doc: dict, pin: str, label: str) -> None:
+    check(str((doc.get("provenance") or {}).get("klt_git_commit") or "").startswith(pin), f"{label}: the collecting client is not the layout/pdk.json pin {pin} of the record's producing revision")
+
+
 def configure(record: Path | str, input_origin: str | None = None, control: str | None = None) -> tuple[Path, str, str | None]:
     """Point the harness at a record: its directory, the record the inputs were copied from and the control record.
     Sets this module's ``RECORD``, ``INPUT_ORIGIN_RECORD``, ``CONTROL_RECORD`` and ``SUPPLEMENTARY`` (in place, so a
     module that bound the dict keeps seeing it) and returns the three."""
     global RECORD, INPUT_ORIGIN_RECORD, CONTROL_RECORD
-    if isinstance(record, Path):
-        RECORD = record.resolve()
-        if len(record.parts) == 1 and not RECORD.is_dir():  # a bare record name; a missing path is never looked up
-            RECORD = record_dir(record.name)
-        check(RECORD.parent == RECORDS.resolve() and RECORD.is_dir(), f"{record} is not a record directory under {RECORDS.relative_to(REPO)}")
-    else:
+    # Only a string with no path separator is a name to look up; ``./<name>`` or any other path that is missing is refused.
+    if isinstance(record, str) and os.path.basename(record) == record and not Path(record).is_dir():
         RECORD = record_dir(record)
+    else:
+        RECORD = Path(record).resolve()
+        check(RECORD.parent == RECORDS.resolve() and RECORD.is_dir(), f"{record} is not a record directory under {RECORDS.relative_to(REPO)}")
     check((RECORD / "pextb-grid").is_dir(), f"{RECORD.relative_to(REPO)} holds no pextb-grid/")
     INPUT_ORIGIN_RECORD = record_dir(input_origin).name if input_origin else None
     CONTROL_RECORD = record_dir(control or DEFAULT_CONTROL_RECORD).name
@@ -943,6 +989,7 @@ def default_paths(reports: Path | None = None) -> dict:
     control = RECORDS / CONTROL_RECORD
     rel = RECORD.relative_to(REPO)
     present = list(SUPPLEMENTARY)
+    check_declared_grids(reports)
     return {
         "tb": RECORD / "pextb-grid" / "tb-ramp.spice",
         "tb_control": control / "pextb-grid" / "tb-ramp.spice",
@@ -993,7 +1040,7 @@ def load_docs(paths: dict) -> tuple[dict, dict]:
         "supp_request_rels": {name: (rel / "pextb-grid" / f"request-{name}.json").as_posix() for name in paths["supp_requests"]},
         "tb_sha256": sha256_bytes(docs["tb"]),
         "extraction_sha256": sha256_file(paths["extraction"]),
-        "layout_sha256": sha256_file(paths["layout"]),
+        "layout_sha256": replay_binding()["layout_sha256"],
     }
     return docs, expect
 
@@ -1297,7 +1344,7 @@ def exercise_on_control() -> int:
 
 def record_args(parser: argparse.ArgumentParser) -> None:
     """The arguments that point the harness at a record; ``--record`` is required of every mode but ``--selftest``."""
-    parser.add_argument("--record", type=Path, metavar="DIR", help="the record directory under layout/temp_por_top/pex/records/, or its name")
+    parser.add_argument("--record", metavar="DIR", help="the record directory under layout/temp_por_top/pex/records/, or its name")
     parser.add_argument("--input-origin", metavar="RECORD", help="the record whose pextb-grid/ this record's inputs were copied from: a report's request.path may name it when it holds a byte-identical copy")
     parser.add_argument("--control", metavar="RECORD", default=DEFAULT_CONTROL_RECORD, help=f"the control record (default {DEFAULT_CONTROL_RECORD})")
 
@@ -1343,18 +1390,19 @@ def main() -> int:
                 raise CheckError(f"{path.relative_to(REPO)}: no grid report to read; the grid has not been collected")
         docs, expect = load_docs(paths)
         classifier = load_classifier()
+        pin = replay_binding()["collector_pin"]
+        for label, doc in [*docs["run"].items(), *docs["supp"].items()]:
+            check_collector_pin(doc, pin, label)
         outputs = build(docs, expect, classifier)
-        if args.check:
-            exercise_incomplete(docs, expect, classifier)
     except (CheckError, KeyError, IndexError, ValueError, TypeError, OSError, ZeroDivisionError, AttributeError) as e:
         print(f"FAIL {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     if args.check:
         return check_outputs(outputs)
     output_dir().mkdir(exist_ok=True)
-    for name in OUTPUTS:
-        (output_dir() / name).write_bytes(outputs[name].encode())
-    print(f"wrote {', '.join(OUTPUTS)} into {output_dir().relative_to(REPO)}")
+    for name, text in outputs.items():
+        (output_dir() / name).write_bytes(text.encode())
+    print(f"wrote {', '.join(outputs)} into {output_dir().relative_to(REPO)}")
     return 0
 
 

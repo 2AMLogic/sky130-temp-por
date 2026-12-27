@@ -167,5 +167,52 @@ class DisposableRecords(unittest.TestCase):
             with self.assertRaisesRegex(cr.CheckError, "ramp-3p630-ssn40c"):
                 cr.derive_supplementary(Path(tmp))
 
+    def test_dot_slash_path_is_not_looked_up_by_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run([sys.executable, "-I", str(HERE / "compare_partial.py"), "--record", f"./{SIXTH}", "--check"], capture_output=True, text=True, cwd=tmp)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("is not a record directory", proc.stderr)
+
+    def test_whole_grid_check_does_not_assume_a_release(self):
+        """``--check`` judges the record's own outcomes; the known-release fixture is ``--exercise-on-control``'s."""
+        with mock.patch.object(sys, "argv", ["x", "--record", SIXTH, "--check"]), mock.patch.object(cr, "default_paths", lambda: {"run": {}, "supp": {}}), mock.patch.object(cr, "load_docs", lambda paths: ({"run": {}, "supp": {}}, {})), mock.patch.object(cr, "build", lambda *a: {}), mock.patch.object(cr, "exercise_incomplete", side_effect=AssertionError), mock.patch.object(cr, "check_outputs", lambda outputs: 0):
+            self.assertEqual(cr.main(), 0)
+
+
+class SixthWindowAltered(unittest.TestCase):
+    """The sixth window's inputs and reports, altered in memory or in a throwaway directory."""
+
+    def setUp(self):
+        self.record, _, _ = cp.configure(SIXTH, SIXTH_ORIGIN)
+
+    def derive(self):
+        paths = cp.default_paths()
+        return cp.build(paths, *cp.load_docs(paths))
+
+    def test_a_pin_or_layout_upgrade_does_not_drift_the_replay(self):
+        with mock.patch.object(cr, "current_binding", lambda: {"collector_pin": "c572046be644", "layout_sha256": "0" * 64}):
+            self.assertEqual(self.derive()["summary.json"].encode(), (self.record / "comparison" / "summary.json").read_bytes())
+
+    def test_a_new_record_commits_its_binding_and_a_replay_command_in_table_order(self):
+        with mock.patch.object(cp, "NAME_ORDERED_COMMAND", frozenset()), mock.patch.object(cr, "HISTORICAL_BINDINGS", {}):
+            outputs = self.derive()
+        self.assertEqual(json.loads(outputs[cr.BINDING])["collector_pin"], cr.current_binding()["collector_pin"])
+        command = json.loads(outputs["summary.json"])["sources"]["classifier_command"].split()
+        proc = subprocess.run([sys.executable, "-I", *command[2:]], cwd=self.record, capture_output=True, text=True)
+        self.assertEqual(proc.stdout, outputs["release-stability.tsv"], proc.stderr)
+
+    def test_a_report_of_another_corner_is_refused(self):
+        paths = cp.default_paths()
+        docs, expect = cp.load_docs(paths)
+        docs["sim"][("2p970", "schematic")]["corners"][0]["corner_id"] = "xx/2.970V/-40C"
+        with self.assertRaisesRegex(cr.CheckError, "the committed request names"):
+            cp.build(paths, docs, expect)
+
+    def test_a_collected_job_without_its_request_is_refused(self):
+        del cr.SUPPLEMENTARY["ramp-3p630-tt125c"]
+        with self.assertRaisesRegex(cr.CheckError, "grid-3p630-tt125c"):
+            cp.default_paths()
+
+
 if __name__ == "__main__":
     unittest.main()
