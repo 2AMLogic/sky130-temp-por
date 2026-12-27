@@ -132,6 +132,42 @@ def fake_report(matrix, vref=1.25, fleet_commit=PINNED, drop=None):
     }
 
 
+def replaced_report(report_path: Path, first: str, then: str):
+    """`Path.read_text` handing out `first` once for `report_path` and `then` afterwards -- a report replaced between two
+    reads -- while every other file reads as it is (issue #833's fixture, scoped to the one path).  Returns `(patch, reads)`:
+    enter the patch; `reads` then lists each read of `report_path`."""
+    reads = []
+    read_text = Path.read_text
+
+    def patched(self, *args, **kwargs):
+        if self != report_path:
+            return read_text(self, *args, **kwargs)
+        reads.append(self)
+        return first if len(reads) == 1 else then
+
+    return mock.patch.object(Path, "read_text", patched), reads
+
+
+# What each backend accepts as klt's report.json and what it refuses, in the words of
+# `sim_common.usable_report` (issue #850): a JSON object carrying `corners`, an empty or error-only list
+# included, is the report the caller gets; anything else is the refusal quoting klt verbatim.
+ERROR_ONLY = {"corners": [{"status": "error", "diagnostics": [{"code": "batch_job_timeout"}]}]}
+REPORT_BODIES = (
+    # (case, klt's stdout -- what report.json holds, the report returned: None when refused)
+    ("empty corners", json.dumps({"corners": []}), {"corners": []}),
+    ("error-only corners", json.dumps(ERROR_ONLY), ERROR_ONLY),
+    ("a document without corners", json.dumps({"status": "pass"}), None),
+    ("non-object JSON", "[]", None),
+    ("malformed JSON", "{", None),
+    ("empty output", "", None),
+)
+
+# What a second read of a replaced report.json could hand back (issue #833's fixture): no corners, so
+# nothing validated it, and another fleet's job id.
+REPLACED_WITH = {"error": {"code": "batch_no_capacity", "message": "fleet is full"},
+                 "environment": {"remote": {"job_id": "klt-sim-other"}}}
+
+
 class RequestConstruction(unittest.TestCase):
     def setUp(self):
         self.exp = cr.load_experiment(EXPERIMENT)
@@ -279,6 +315,51 @@ class SubmitWithStubbedKlt(unittest.TestCase):
         self.assertIn("klt stdout (verbatim): []", str(ctx.exception))
         self.assertIn("batch_no_capacity: fleet refused the job", str(ctx.exception))
         self.assertEqual(len(self.log.read_text().splitlines()), 1)  # no retry via another path
+
+    # ------------------------------------------------------------------
+    # issue #850: the report the caller grades is the one document that passed
+    # validation, read once -- never a second read of the file
+    # ------------------------------------------------------------------
+
+    def test_the_report_returned_is_the_document_that_passed_validation_read_once(self):
+        """Issue #833's replacement fixture at the batch driver: a usable report on the first read, a document without
+        corners on the second.  The old path validated the first read and graded the second, so the measurements and the
+        fleet job id came from a document nothing had checked."""
+        first = fake_report(self.matrix)
+        rp = self.tmp / "run" / "batch" / "report.json"
+        patch, reads = replaced_report(rp, json.dumps(first), json.dumps(REPLACED_WITH))
+        with patch:
+            report, fleet = cr.submit_batch(
+                self.exp, self.matrix, "* netlist\n.end\n", self.request(), self.tmp / "run"
+            )
+        self.assertEqual(report, first)
+        self.assertEqual(len(report["corners"]), 45)
+        self.assertEqual(fleet["batch"]["job_id"], "job-123")
+        self.assertEqual(reads, [rp])  # one read: the second document never took part
+        self.assertEqual(json.loads(rp.read_text()), first)  # what klt wrote is still what is on disk
+
+    def test_what_the_batch_driver_accepts_is_what_usable_report_accepts(self):
+        """The acceptance criterion is unchanged: a JSON object carrying `corners` (an empty or error-only list
+        included) is returned as klt wrote it; anything else is the refusal, quoting klt's stdout verbatim."""
+        for i, (case, body, rep) in enumerate(REPORT_BODIES):
+            with self.subTest(case=case):
+                Path(os.environ["STUB_KLT_REPORT"]).write_text(body)
+                run_dir, subdir = self.tmp / f"run-{i}", "batch"
+                if rep is not None:
+                    report, _ = cr.submit_batch(
+                        self.exp, self.matrix, "* netlist\n.end\n", self.request(), run_dir, subdir
+                    )
+                    self.assertEqual(report, rep)
+                    continue
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    cr.submit_batch(self.exp, self.matrix, "* netlist\n.end\n", self.request(), run_dir, subdir)
+                msg = str(ctx.exception)
+                self.assertIn("batch submit produced no usable report", msg)
+                self.assertIn("not falling back to a local grid", msg)
+                self.assertIn(f"klt stdout (verbatim): {body.strip()}", msg)
+                self.assertIn("klt stderr (verbatim): ", msg)
+                self.assertEqual((run_dir / subdir / "report.json").read_text(), body)  # refused as written, not rewritten
+        self.assertEqual(len(self.log.read_text().splitlines()), len(REPORT_BODIES))  # one klt run per case, no retry
 
     def test_request_carries_capacity_wait_and_zero_disables_it(self):
         req = cr.build_batch_request(self.exp, make_pdk(), self.matrix, 300, capacity_wait_s=600)
@@ -490,6 +571,71 @@ class SubmitWithStubbedKlt(unittest.TestCase):
             "backend": "batch",
             "batch": fleet["batch"],
         }
+
+
+class LocalRunWithStubbedProbe(unittest.TestCase):
+    """`run_local` -- ONE point as one `klt sim --backend local` request -- with the klt call stubbed at
+    `sim_common.run_local_probe` (issue #850): the stub writes klt's stdout and stderr where klt would and returns
+    klt's exit status, so what runs is what the runner does with the report it was left.  No klt is needed on PATH."""
+
+    SUBDIR = "local-tt_27c_3.30v"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="corner-run-local-")
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name) / "run"
+        self.exp = cr.load_experiment(EXPERIMENT)
+        self.corner = cr.Corner("tt", 27.0, 3.3)
+        self.pdk = make_pdk()
+        self.probe_dirs = []
+
+    def run_local(self, stdout, stderr="", returncode=0):
+        """`cr.run_local` on the one point, klt answering `stdout`/`stderr` and exiting with `returncode`."""
+        def probe(d):
+            self.probe_dirs.append(d)
+            (d / "report.json").write_text(stdout)
+            (d / "klt.stderr").write_text(stderr)
+            return subprocess.CompletedProcess(["klt", "sim"], returncode, stdout, stderr)
+
+        request = cr.build_batch_request(self.exp, self.pdk, [self.corner], 300, backend="local")
+        with mock.patch.object(sim_common, "run_local_probe", probe):
+            return cr.run_local(
+                self.exp, self.pdk, self.corner, "* netlist\n.end\n", request, self.run_dir, self.SUBDIR
+            )
+
+    def test_the_report_returned_is_the_document_that_passed_validation_read_once(self):
+        """Issue #833's replacement fixture at the local driver: a usable report on the first read, a document without
+        corners on the second.  The old path validated the first read and returned the second."""
+        first = fake_report([self.corner])
+        rp = self.run_dir / self.SUBDIR / "report.json"
+        patch, reads = replaced_report(rp, json.dumps(first), json.dumps(REPLACED_WITH))
+        with patch:
+            report = self.run_local(json.dumps(first))
+        self.assertEqual(report, first)
+        self.assertEqual(len(report["corners"]), 1)
+        self.assertEqual(reads, [rp])  # one read: the second document never took part
+        self.assertEqual(json.loads(rp.read_text()), first)  # what klt wrote is still what is on disk
+        self.assertEqual(self.probe_dirs, [self.run_dir / self.SUBDIR])  # one klt run, in the request's own directory
+        d = self.run_dir / self.SUBDIR
+        self.assertEqual(json.loads((d / "request.json").read_text())["backend"], "local")
+        self.assertEqual((d / "netlist.spice").read_text(), "* netlist\n.end\n")
+
+    def test_what_the_local_driver_accepts_is_what_usable_report_accepts(self):
+        """The acceptance criterion is unchanged: a JSON object carrying `corners` (an empty or error-only list
+        included) is returned as klt wrote it; anything else is the refusal, quoting klt's stdout and stderr verbatim."""
+        for i, (case, body, rep) in enumerate(REPORT_BODIES):
+            with self.subTest(case=case):
+                self.run_dir = Path(self.tmp.name) / f"run-{i}"
+                if rep is not None:
+                    self.assertEqual(self.run_local(body, stderr="klt: a notice\n"), rep)
+                    continue
+                with self.assertRaises(cr.HarnessError) as ctx:
+                    self.run_local(body, stderr="klt: a notice\n", returncode=2)
+                msg = str(ctx.exception)
+                self.assertIn(f"local klt sim produced no usable report for {self.corner.id} (klt exit 2)", msg)
+                self.assertIn(f"klt stdout (verbatim): {body.strip()}", msg)
+                self.assertIn("klt stderr (verbatim): klt: a notice", msg)
+                self.assertEqual((self.run_dir / self.SUBDIR / "report.json").read_text(), body)
 
 
 class StubSelection(FixtureSelectionTests, unittest.TestCase):
