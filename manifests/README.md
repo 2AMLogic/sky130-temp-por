@@ -73,13 +73,19 @@ Every `klt signoff` command in this file — regenerating an envelope, running a
 `--check`, rendering the report — runs on the build CI installs, so that an
 envelope re-attested locally records the `provenance.klt_version` CI checks
 against and is the one CI reproduces. The pin is an immutable Git revision,
-not a release (since #399):
+not a release (since #399). Install it into a throwaway virtual environment and
+**activate it in the shell you run these commands from**; every bare `klt` in
+this file means that one, not whatever the host has on `PATH`:
 
 ```sh
-uvx --from "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e" \
-  klt --version
+python3 -m venv /tmp/klt-pinned
+. /tmp/klt-pinned/bin/activate
+pip install "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e"
+klt --version
 # klt 0.10.14.dev1019+g5e4add8f2ab8
 ```
+
+A new shell starts without the activation, so run the `.` line again there.
 
 `signoff-manifest.yml` pip-installs the same spec and asserts that version
 string; `pip` and `uvx` both install it as `0.10.14.dev1019+g5e4add8f2ab8`
@@ -135,10 +141,12 @@ git add manifests/signoff-report.json
 ```
 
 The re-attestation runs the cold start (it needs xschem and the PDK) and
-writes only a passing pair. The `git add` before the render is load-bearing:
-the grader reads the records file from the Git index, not the working tree,
-so an unstaged one grades item 9 `unmet` / `unverifiable_provenance`
-(`records_unreadable`). Nothing else moves: the judgment envelope and the
+writes only a passing pair. The grader reads the records file's contents from
+the working tree, but requires its path to be tracked in the Git index: a
+records file never added (or removed with `git rm --cached`) grades item 9
+`unmet` / `unverifiable_provenance` (`records_unreadable`). The `git add`
+before the render covers that; a modification to an already tracked records
+file is read whether or not it is staged. Nothing else moves: the judgment envelope and the
 manifest's `content_hash` (the inventory's own hash) stay byte-identical, so
 there is nothing to re-pin and the envelope does not appear in the diff. The
 report changes one line, that member's `content_hash` under item 9's
@@ -157,14 +165,25 @@ hand-merge the evidence: regenerate on the merged tree, with the pinned build,
 klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
   --records manifests/attestations/item-9.records -o manifests/attestations/item-9.json
 git add manifests/attestations/item-9.records manifests/attestations/item-9.json
+# If the inventory changed: now copy the new envelope's
+# provenance.input.content_hash into evidence["9"].content_hash in
+# manifests/sky130-temp-por.json, before rendering.
+python3 -c 'import json; print(json.load(open("manifests/attestations/item-9.json"))["provenance"]["input"]["content_hash"])'
 klt signoff --manifest manifests/sky130-temp-por.json --format json \
   > manifests/signoff-report.json
-git add manifests/signoff-report.json
+git add manifests/sky130-temp-por.json manifests/signoff-report.json
 klt signoff --attest 9 --inventory manifests/inventories/item-9.json \
   --check manifests/attestations/item-9.json
+python3 manifests/check-citations.py
+python3 -c 'import json; r=json.load(open("manifests/signoff-report.json")); print([(i["status"], i.get("reason")) for i in r["items"] if i["id"] == 9], r["t1_met_count"])'
 ```
 
-and commit only once the last command prints `status: match`. At the pinned
+and commit only once `--check` prints `status: match`, `check-citations.py`
+exits `0` and the last command shows item 9 `met` (with `t1_met_count` at or
+above the floor CI enforces). `--check` alone is not enough: it does not read
+the manifest, so it prints `match` with a stale pin while the report grades
+item 9 `unmet` / `stale_evidence` and `check-citations.py` says `MISPINNED`.
+At the pinned
 build `--records` and `-o` rewrite a records file or envelope that still
 carries conflict markers; if a build refuses (`exit 1`, nothing written),
 take one side first (`git checkout --ours -- manifests/attestations/item-9.records
@@ -190,7 +209,7 @@ cause. Negative controls, each staged so the grader sees it:
 | A covered file edited, its line not renewed | exit `3`, `drifted` (`records.<path>.sha256`) | `unmet` / `stale_evidence`, `t1_met_count` 6 |
 | A line's digest altered by hand | exit `3`, `drifted` | `unmet` / `stale_evidence`, `t1_met_count` 6 |
 | A covered member's line deleted, file left present | exit `3`, `drifted` (the missing line) | `unmet` / `unverifiable_provenance` (`records_incomplete`), `t1_met_count` 6 |
-| Records file on disk but not in the index | `match` (it reads the working tree) | `unmet` / `unverifiable_provenance` (`records_unreadable`), `t1_met_count` 6 |
+| Records file on disk but path not in the index | `match` (it reads the working tree) | `unmet` / `unverifiable_provenance` (`records_unreadable`), `t1_met_count` 6 |
 
 Each `t1_met_count` 6 is under the committed floor of 7, so CI fails on the
 byte-compare and the floor even where `--check` alone would not. Two
@@ -403,8 +422,9 @@ Raw outputs of a *new* campaign go to the artifact store as described above.
 
 From the repo root, with the pinned build ("The pinned `klt` build" above;
 evidence paths in the manifest are repo-root-relative and the command
-resolves them against the process cwd). The grader reads item 9's records
-file from the Git index, so stage it before rendering:
+resolves them against the process cwd). Item 9's records file must be tracked
+in the Git index (its contents are read from the working tree), so add it
+before rendering:
 
 ```sh
 git add manifests/attestations/item-9.records
