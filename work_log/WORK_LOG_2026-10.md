@@ -2,6 +2,21 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-27
+
+- **PR #256**: fix: make package.json check scripts run self-checks.yml steps instead of exiting 0
+- **Issue #255** (closed): Hermit: package.json check scripts always exit 0; run the real self-checks or fail loudly
+- **PR #253**: chore(klt): bump klayout-tools pin to 0.8.0 and re-render signoff evidence
+- **Issue #252** (closed): Bump klayout-tools pin 758c6e224053 → 0.8.0
+- **PR #251**: refactor: hoist probe, append-only guard and spiceinit loader into sim_common
+- **Issue #247** (closed): Consolidate duplicated probe, append-only guard, and spiceinit loader into sim_common
+- **Issue #203** (closed): Consolidate duplicated .end-stripping idiom into sim_common (10 copies)
+- **PR #248**: fix: regenerate layout streams under the pinned klt and re-sync bias_core ports
+- **Issue #243** (closed): Re-generate leaf layout streams under the pinned klt: committed leaf GDS now show 351 poly.endcap.diff.1 DRC violations
+- **PR #246**: refactor: build campaign fleet requests through sim_common.base_request
+- **Issue #245** (closed): Consolidate duplicated fleet-request scaffolding (batch block, MODEL_LIB) in campaign build_request into sim_common
+- **PR #244**: feat: assemble temp_por_top GDS from the leaf streams and cite it for T1 item 2
+- **Issue #240** (closed): T1 item 2 (layout): assemble the temp_por_top GDS from the committed leaf cells and cite it as block-level layout evidence
 ### 2026-10-23
 
 - **PR #236**: refactor: netlist sim testbenches via klt netlist, remove raw xschem path

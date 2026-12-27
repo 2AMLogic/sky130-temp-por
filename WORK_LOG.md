@@ -10,8 +10,25 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-27
+
+- **PR #855**: chore(loom): resync installed Loom to v0.20.192
+- **PR #854**: refactor(sim): grade the report corner-run already validated (#850)
+- **PR #853**: refactor(pex): read each declared one-corner request once in the partial PEX replay (#851)
+- **PR #852**: tooling(pex): one live, CI-tested copy of the reltol=1e-4 fleet helpers, taking the window's record, scratch and client pin as parameters (#845)
+- **PR #848**: tooling(pex): one live, CI-tested copy of the reltol=1e-4 submit-window harness, pointed at a record instead of copied into it (#845)
+- **PR #847**: refactor(sim): record the brown-out collection event from one report text (#846)
+- **PR #844**: docs(pex): seventh reltol=1e-4 submit window: 0 of 90 units ran; 28 one-corner requests added for the sustained_release corners, and the ledger's four armed holds named (#454)
+- **Issue #850** (closed): Grade the report corner-run already validated
+- **Issue #851** (closed): Read each one-corner request once in the partial PEX replay
+- **Issue #845** (closed): Stop copying the reltol submit-window harness into each new pex record: keep one live, CI-tested copy
+- **Issue #846** (closed): Remove the temporary report file from brown-out ledger collection
+
 ### 2026-12-26
 
+- **PR #841**: docs(pex): sixth reltol=1e-4 submit window: 18 of 90 units ran; the tighter tolerance splits the 8 extracted legs measured (4 hold, 2 re-assert, 2 do not release) (#454)
+- **PR #843**: refactor(sim): judge each glitch rerun decision on one parsed report (#842)
+- **Issue #842** (closed): Use one parsed report per glitch rerun decision
 - **PR #839**: docs(pex): fifth reltol=1e-4 submit window: 4 of 90 units ran, all schematic; thirteen one-corner requests for the uic-failing corners (#454)
 - **PR #838**: refactor(sim): read each fleet report once for interruption and job attribution (#833)
 - **PR #837**: refactor(sim): index each variant's points once per glitch-solver disposition table (#836)
@@ -596,19 +613,3 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **Issue #259** (closed): T1 status: correct README and signoff-report claim that items 3, 4 and 11 are met — they grade the bias_core sub-block; block-level temp_por_top LVS is partial and ERC has 2 findings
 - **PR #258**: refactor: hoist selftest record scaffolding and wave fixture writer into sim_common
 - **Issue #254** (closed): Consolidate duplicated selftest record scaffolding and fixture writer into sim_common
-
-### 2026-10-27
-
-- **PR #256**: fix: make package.json check scripts run self-checks.yml steps instead of exiting 0
-- **Issue #255** (closed): Hermit: package.json check scripts always exit 0; run the real self-checks or fail loudly
-- **PR #253**: chore(klt): bump klayout-tools pin to 0.8.0 and re-render signoff evidence
-- **Issue #252** (closed): Bump klayout-tools pin 758c6e224053 → 0.8.0
-- **PR #251**: refactor: hoist probe, append-only guard and spiceinit loader into sim_common
-- **Issue #247** (closed): Consolidate duplicated probe, append-only guard, and spiceinit loader into sim_common
-- **Issue #203** (closed): Consolidate duplicated .end-stripping idiom into sim_common (10 copies)
-- **PR #248**: fix: regenerate layout streams under the pinned klt and re-sync bias_core ports
-- **Issue #243** (closed): Re-generate leaf layout streams under the pinned klt: committed leaf GDS now show 351 poly.endcap.diff.1 DRC violations
-- **PR #246**: refactor: build campaign fleet requests through sim_common.base_request
-- **Issue #245** (closed): Consolidate duplicated fleet-request scaffolding (batch block, MODEL_LIB) in campaign build_request into sim_common
-- **PR #244**: feat: assemble temp_por_top GDS from the leaf streams and cite it for T1 item 2
-- **Issue #240** (closed): T1 item 2 (layout): assemble the temp_por_top GDS from the committed leaf cells and cite it as block-level layout evidence
