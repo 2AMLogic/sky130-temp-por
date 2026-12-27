@@ -135,6 +135,16 @@ jobs:
           python3 -I comparison/compare_seed.py --check
           python3 -I ../../release_stability.py --check comparison/release-stability.tsv grid-2p970/klt-pex.report.json grid-3p300/klt-pex.report.json grid-3p630/klt-pex.report.json
 
+      - name: Live reltol submit-window harness selftest (issue 845; the one copy of compare_reltol.py and compare_partial.py, synthetic inputs, no report read)
+        run: |
+          python3 -I layout/temp_por_top/pex/reltol/compare_reltol.py --selftest
+          python3 -I layout/temp_por_top/pex/reltol/compare_partial.py --selftest
+
+      - name: Live reltol harness runs its derive path on the seventh submit window's inputs with the control's reports standing in (issue 845; not evidence, nothing written)
+        run: |
+          python3 -I layout/temp_por_top/pex/reltol/compare_reltol.py --record layout/temp_por_top/pex/records/20261226-225259-231d6e00 --input-origin 20261226-195408-8c162f5e --exercise-on-control
+          python3 -I layout/temp_por_top/pex/reltol/compare_partial.py --record layout/temp_por_top/pex/records/20261226-225259-231d6e00 --input-origin 20261226-195408-8c162f5e --exercise-on-control
+
       - name: Committed netlists satisfy the pinout invariants
         run: python3 design/check_committed_netlists.py
 
