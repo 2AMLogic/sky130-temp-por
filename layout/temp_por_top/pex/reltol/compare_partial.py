@@ -253,6 +253,12 @@ def collector_pin() -> str:
     return cr.replay_binding()["collector_pin"]
 
 
+def base_request(docs: dict, grid: str) -> dict:
+    """The committed request a grid directory's leg ran: a rail's own, or the one-corner request ``grid`` is named
+    for. Either way it is the parsed object ``check_run_inputs`` held against the control, not a second reading."""
+    return docs["requests"][grid] if grid in RAILS else docs["supp_requests_all"][f"ramp-{grid}"]
+
+
 def check_leg_inputs(label: str, side: str, tb_lines: list[str], testbench: Path, request: Path, base: dict) -> None:
     """One leg's testbench and request are the committed ones but for the DUT path: the transient arguments, corners
     and measurements a unit ran are in its request."""
@@ -334,7 +340,7 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
             check_manifest_jobs(json.loads(manifest.read_text()), tb, supp_report_name(name))
             for side in SIDES:
                 stem = paths["supp"][name].parent / f"00-request-{name}.{side}"
-                check_leg_inputs(f"{supp_report_name(name)}: {side}", side, docs["tb"].decode().splitlines(), Path(f"{stem}-dut-testbench.spice"), Path(f"{stem}-request.json"), docs["requests"][grid_name(name)])
+                check_leg_inputs(f"{supp_report_name(name)}: {side}", side, docs["tb"].decode().splitlines(), Path(f"{stem}-dut-testbench.spice"), Path(f"{stem}-request.json"), base_request(docs, grid_name(name)))
         delta = cr.index_rows(doc["delta"], MEASUREMENTS)
         jobs = {side: cr.fleet_jobs(tb, side, name) for side in SIDES}
         legs = classifier.pex_legs(doc, supp_report_name(name))
@@ -350,7 +356,7 @@ def collect(paths: dict, docs: dict, expect: dict) -> tuple[dict, list[dict]]:
             found[key] = {"class": leg, "cards": pex_statuses(delta, corner, leg["leg"]), "values": {m: delta[(corner, m)].get(f"{leg['leg']}_value") for m in MEASUREMENTS}, "jobs": jobs[leg["leg"]], "source": supp_report_name(name), "diagnostics": diags, "codes": "+".join(d.get("code", "") for d in diags)}
     for (name, side), doc in docs["sim"].items():
         label = sim_report_name(name, side)
-        corner_of = check_sim_report(doc, name, side, docs["tb"].decode().splitlines(), paths["sim_testbenches"][(name, side)], paths["sim_requests"][(name, side)], docs["requests"][name], paths["sim_launch"][(name, side)])
+        corner_of = check_sim_report(doc, name, side, docs["tb"].decode().splitlines(), paths["sim_testbenches"][(name, side)], paths["sim_requests"][(name, side)], base_request(docs, name), paths["sim_launch"][(name, side)])
         jobs = sim_fleet(doc)
         legs = classifier.sim_legs(doc, label, side)
         rows += legs
@@ -675,12 +681,15 @@ def default_paths(reports: Path | None = None, require_complete: bool = True) ->
 
 
 def load_docs(paths: dict) -> tuple[dict, dict]:
+    """The committed requests are parsed once: the rail requests into ``requests`` and each declared one-corner
+    request into ``supp_requests_all``, and every check that names a request takes it from there.
+    ``paths["supp_requests"]``, the report-bearing subset, stays paths: only the hash and the request path a report
+    names are checked against them."""
     docs = {
         "tb": paths["tb"].read_bytes(),
         "tb_control": paths["tb_control"].read_bytes(),
-        "requests": {rail: json.loads(p.read_text()) for rail, p in paths["requests"].items()} | {n.replace("ramp-", ""): json.loads(p.read_text()) for n, p in paths["supp_requests_all"].items()},
+        "requests": {rail: json.loads(p.read_text()) for rail, p in paths["requests"].items()},
         "control_requests": {rail: json.loads(p.read_text()) for rail, p in paths["control_requests"].items()},
-        "supp_requests": {n: json.loads(p.read_text()) for n, p in paths["supp_requests"].items()},
         "supp_requests_all": {n: json.loads(p.read_text()) for n, p in paths["supp_requests_all"].items()},
         "control_table": paths["control_table"].read_text(),
         "control": {rail: json.loads(p.read_text()) for rail, p in paths["control"].items()},
@@ -787,7 +796,8 @@ def selftest() -> int:
         (Path(tmp) / "pextb-grid" / "request-ramp-x.json").write_text("{}")
         failures += expect_error(lambda: cr.derive_supplementary(Path(tmp)), "names neither a rail request nor a one-corner request")
     # A request with no report yet is still checked: a shortened transient on an outstanding corner is refused.
-    # The record's one-corner requests stand in as a fixture, as ``compare_reltol.selftest`` sets them.
+    # The record's one-corner requests stand in as a fixture, as ``compare_reltol.selftest`` sets them; a leg's
+    # base request is the same parsed object, for a one-corner grid and for a rail alike.
     base = {"analysis": {"kind": "tran", "args": cr.ANALYSIS_ARGS}, "measurements": [{"name": m} for m in MEASUREMENTS], "corners": {"process": ["tt", "sf"], "temperature_c": [-40, 27]}}
     name = "ramp-3p630-sf27c"
     narrowed = {**base, "corners": {"process": ["sf"], "temperature_c": [27]}}
@@ -795,8 +805,10 @@ def selftest() -> int:
     cr.SUPPLEMENTARY.clear()
     cr.SUPPLEMENTARY[name] = "sf/3.630V/27C"
     try:
-        docs = {"tb": cr.RUN_OPTIONS.encode(), "tb_control": cr.CONTROL_OPTIONS.encode(), "requests": {r: base for r in RAILS}, "control_requests": {r: base for r in RAILS}, "supp_requests": {}, "supp_requests_all": {name: narrowed}}
+        docs = {"tb": cr.RUN_OPTIONS.encode(), "tb_control": cr.CONTROL_OPTIONS.encode(), "requests": {r: base for r in RAILS}, "control_requests": {r: base for r in RAILS}, "supp_requests_all": {name: narrowed}}
         check_run_inputs(docs)
+        if base_request(docs, grid_name(name)) is not narrowed or base_request(docs, "3p630") is not base:
+            failures += 1
         docs["supp_requests_all"] = {name: {**narrowed, "analysis": {"kind": "tran", "args": "1u 1m"}}}
         failures += expect_error(lambda: check_run_inputs(docs), "narrowed to")
     finally:
