@@ -1,368 +1,18 @@
 {
   "schema_version": 1,
-  "kind": "generic",
+  "kind": "generic-records",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 53/53 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): attestation checks passed (klt signoff --attest)",
   "source": "manifests/inventories/item-9.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 53,
-    "passed_count": 53,
+    "record_format": 2,
     "checks": [
       {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bias-core-op-branch/run_op_branch.py",
-        "passed": true,
-        "content_hash": "sha256:98a5bb6345286ddc34c1eea362bd14f4cbb0f33c73b8e102f4790dd05964f9f8"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bias-core-smoke/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:6d8cbb5ed86f097d8c77be6bdb3ee862f8bf1389bd3efc161be3590cae4224cd"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bias-core-smoke/testbench/tb_bias_core_smoke.sch",
-        "passed": true,
-        "content_hash": "sha256:6d69c1bdfc1b0c6f36ddbd1e3d537bfd9a3bf198f277221f34e4fcaa5b6fcfe7"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bias-core-startup/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:d214a9e241325fc373c1fe633ce00d55ed13c138532d6a6f6906f1c1c784a972"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bias-core-startup/testbench/tb_bias_core_startup.sch",
-        "passed": true,
-        "content_hash": "sha256:429ad9edabce5693bee9785172128386cba52a77cb2df2035fb3a651b7394433"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bin/corner-run.py",
-        "passed": true,
-        "content_hash": "sha256:787011295f543909d4a5c88dc31a476cec5ead64fcbdc409aab44f944bef5a7a"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/bin/sim_common.py",
-        "passed": true,
-        "content_hash": "sha256:d031917b28deff5a540ad06fe94063e0d2fa034f81edc56f0d1a23d7c64e7d2e"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/brownout-top/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:3abd5bd67d51d689f0494850b907e7e419fc752c58a962085ea8297d27177f89"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/brownout-top/run_brownout_campaign.py",
-        "passed": true,
-        "content_hash": "sha256:3dc078ba3b3a8e97a808d8dff5fe6cbfc3ed2701f3817e9a0b93c2bfed41707c"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
-        "passed": true,
-        "content_hash": "sha256:e5965faf119859bb4f3ee358aeef74d4b816085f3deabd9947bf26949fd063a3"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-por-chain-check/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:13302256c0ed5cfed0ded9e49253d7002f669f01cbdd74c98c9b72f8d24ccd45"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
-        "passed": true,
-        "content_hash": "sha256:ac6969b06a71a515af1a29f2e8d5c2df66ee5d7307c921ca805192f3df906a57"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-startup-check/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:10f1ddc69c864ef11d9d55d310fe0a07e3cd38c89498aa4ce7af9f0a740c3799"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-temp-core-startup-check/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:1bc2f4880a881e253a5a2da21de41af17744fc084cda651fcce9068907c9cc8a"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-temp-core-startup-control/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:9784a4b5c6208533a878f6cce95d2a9dacd6762369ebafe471b636678eee8a32"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:28775a8fc8525a50e5639d42d07c91b4a522dc3d1cfa9bd76cfc194345547450"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:ab2120230b38fc68f09c9f3dfb1a12545f3dbbec8f01a00c54e3bbf6fcc53d5b"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/glitch-top/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:e73d76ba5a0cf3c2444c06be1ddbcc7505514ca3b71531366442a2731a9876a1"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/glitch-top/run_glitch_campaign.py",
-        "passed": true,
-        "content_hash": "sha256:0d6ec68280bd1b7e0c022b8094c6a598544704e66559f03ba97f4374126889ce"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/glitch-top/testbench/tb_temp_por_glitch.sch",
-        "passed": true,
-        "content_hash": "sha256:baa8a974f2f3480566555f8369d4e718b4493ba65a2f33e0576acda7c9d3a061"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:acbe979896892aed55154b8ee2e18f61a832a0ac03a0d1f694ec822a8caa8a4b"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/run_iq_campaign.py",
-        "passed": true,
-        "content_hash": "sha256:c920042a6e03bedd9c1376c113689b1d64daee5b84a22ac47aa0c183b612e4ae"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/run_iq_sensitivity.py",
-        "passed": true,
-        "content_hash": "sha256:b06ab6ffb364f5391a39997eaafb9e9d3263f8f154d42a86217e9a1fa33ee211"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
-        "passed": true,
-        "content_hash": "sha256:174a536f4b7bade8b86422b853b4b6a83e65a4bde378acba932845edaabfe1ce"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
-        "passed": true,
-        "content_hash": "sha256:e9e52ca2aeaeac0cd8231339409a1be70bb3ccfa43f17032f267d062115ceddb"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/iq-top/testbench/tb_temp_por_iq_total.sch",
-        "passed": true,
-        "content_hash": "sha256:0079e0adb0e07df406e057d135ee769bd3180d485cab7e02990d05e52a6fcc6d"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/native-device-characterization/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:2bd8faf87d9b5c5fdedaa9fee5c5501b0e2c2865f293653d37fefdd1f4c6a474"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/native-device-characterization/testbench/tb_native_device_char.sch",
-        "passed": true,
-        "content_hash": "sha256:7ef01bf9fac61458adda266986b0f188c44df29ca37632e29919cae3239be84c"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/pdk.json",
-        "passed": true,
-        "content_hash": "sha256:667c256cacd4f6e5b48a9db66bc35c327038a99c7f1f631b2881e541d13b5b99"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/pnp-mismatch/run_pnp_mismatch.py",
-        "passed": true,
-        "content_hash": "sha256:63f3b4d2469fb3c7e25cf8488de28cb70181c06d1db4b3baa99f39c7f205990b"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/pnp-mismatch/testbench/tb_pnp_mismatch.spice",
-        "passed": true,
-        "content_hash": "sha256:a87f01de536e674808931fcf3ee808d65dd8585e3fd1fd0e9d2a77597cd531fb"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-comparator-thresholds/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:0ea82d3216b3e873a66e97ad0873276648d9f9458971b604197274b9f0a0d8d4"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
-        "passed": true,
-        "content_hash": "sha256:4e28651e8f86a92d4e1ec581b7e55abd7df569099ea752830c49947565010145"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds.sch",
-        "passed": true,
-        "content_hash": "sha256:a6d8d516d745314e94c51ee52ae1f5c537126a604510e442c705f8c7760db637"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch",
-        "passed": true,
-        "content_hash": "sha256:b39d8bedf85b994197468088ba3d2ab89d9caa530175ce1037bee7205fbc4b9f"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-output-chain-deglitch/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:45afba61b070786b8d1233ef29701efa32908936423110883ce22c622f1b3afb"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/por-output-chain-deglitch/testbench/tb_por_output_chain_deglitch.sch",
-        "passed": true,
-        "content_hash": "sha256:a1b39fa13ac94b577703b1458377a663d0282ddc0e8f18c9de42086cd08c40bc"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/spiceinit",
-        "passed": true,
-        "content_hash": "sha256:042e23936e04ba9780a30aec62c17fe231a5725923ee9b85c30afc0fbafc8744"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/supply-ramp-top/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:e05c092fbdeaab6d0b0f0f6f733af01ff2a4d7e16048544b069a23fded089299"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/supply-ramp-top/run_ramp_campaign.py",
-        "passed": true,
-        "content_hash": "sha256:fd615c439e854ef124f570d49d8be77813f7f65f01b26f3ebe35da87654495b7"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/supply-ramp-top/run_reassert_diagnosis.py",
-        "passed": true,
-        "content_hash": "sha256:6bebb79108e979d98b0952aaf16091117824dbdb4c8c50710331457ba36e37e8"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch",
-        "passed": true,
-        "content_hash": "sha256:7a2ac5b952e2d85b1d46f46ad957d12a9b2caca54c049b2d3ceadf8cadef1d01"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-accuracy-mc/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:b7b72fa0c5e7eae4914ad6fcaadf59aadd808a96b350324ef4d6b84b2432af48"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
-        "passed": true,
-        "content_hash": "sha256:024b8e5985717ab37c07b52de2456fdd801bd9d1d382541e24817239653329c5"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-startup-en-delayed/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:51e60c09571ebd974cffd790be22d83732ce3234667d83643758d59ceb6bd77d"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
-        "passed": true,
-        "content_hash": "sha256:8486be46e7e690446f713d287d385a566c7d2cc201c8c8aac62508902656b975"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-startup-solver/run_solver_sweep.py",
-        "passed": true,
-        "content_hash": "sha256:e57cbf5f23c705d29eb6dffcc479c57c75490a86a9ca93c4d74bb2221131ca88"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-startup/experiment.json",
-        "passed": true,
-        "content_hash": "sha256:f1b39ba57d946f02f4a49c4367cecc98be3bb3ac0859778ad92b92303842d9b1"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/temp-core-startup/testbench/tb_temp_core_startup.sch",
-        "passed": true,
-        "content_hash": "sha256:d973e9473c3194c9ce9eef5778f06c00e92f16a926903d696391858513ba26f3"
-      },
-      {
-        "check": "present",
-        "role": "testbench",
-        "path": "sim/xschemrc",
-        "passed": true,
-        "content_hash": "sha256:27ec3bc30823856f1a0e568f3ff941e97853bba7153548dda4d8f7053696135b"
-      },
-      {
+        "id": "command:cold_start",
         "check": "command",
         "role": "cold_start",
         "argv": [
@@ -377,6 +27,407 @@
         "local_only": true
       },
       {
+        "id": "dependency_binding:testbench:testbench=sim/bias-core-op-branch/run_op_branch.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bias-core-op-branch/run_op_branch.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bias-core-smoke/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bias-core-smoke/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bias-core-smoke/testbench/tb_bias_core_smoke.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bias-core-smoke/testbench/tb_bias_core_smoke.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bias-core-startup/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bias-core-startup/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bias-core-startup/testbench/tb_bias_core_startup.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bias-core-startup/testbench/tb_bias_core_startup.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bin/corner-run.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bin/corner-run.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/bin/sim_common.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/bin/sim_common.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/brownout-top/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/brownout-top/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/brownout-top/run_brownout_campaign.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/brownout-top/run_brownout_campaign.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-por-chain-check/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-por-chain-check/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-startup-check/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-startup-check/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-temp-core-startup-check/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-temp-core-startup-check/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-temp-core-startup-control/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-temp-core-startup-control/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/glitch-top/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/glitch-top/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/glitch-top/run_glitch_campaign.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/glitch-top/run_glitch_campaign.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/glitch-top/testbench/tb_temp_por_glitch.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/glitch-top/testbench/tb_temp_por_glitch.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/run_iq_campaign.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/run_iq_campaign.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/run_iq_sensitivity.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/run_iq_sensitivity.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/testbench/tb_temp_por_iq_por.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/iq-top/testbench/tb_temp_por_iq_total.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/iq-top/testbench/tb_temp_por_iq_total.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/native-device-characterization/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/native-device-characterization/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/native-device-characterization/testbench/tb_native_device_char.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/native-device-characterization/testbench/tb_native_device_char.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/pdk.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pdk.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/pnp-mismatch/run_pnp_mismatch.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pnp-mismatch/run_pnp_mismatch.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/pnp-mismatch/testbench/tb_pnp_mismatch.spice",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pnp-mismatch/testbench/tb_pnp_mismatch.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-comparator-thresholds/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-comparator-thresholds/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-comparator-thresholds/run_thresholds_campaign.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-comparator-thresholds/run_thresholds_campaign.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-output-chain-deglitch/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-output-chain-deglitch/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/por-output-chain-deglitch/testbench/tb_por_output_chain_deglitch.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/por-output-chain-deglitch/testbench/tb_por_output_chain_deglitch.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/spiceinit",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/spiceinit",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/supply-ramp-top/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/supply-ramp-top/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/supply-ramp-top/run_ramp_campaign.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/supply-ramp-top/run_ramp_campaign.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/supply-ramp-top/run_reassert_diagnosis.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/supply-ramp-top/run_reassert_diagnosis.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-accuracy-mc/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-accuracy-mc/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-accuracy-mc/run_accuracy_mc.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-startup-en-delayed/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-startup-en-delayed/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-startup-solver/run_solver_sweep.py",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-startup-solver/run_solver_sweep.py",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-startup/experiment.json",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-startup/experiment.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/temp-core-startup/testbench/tb_temp_core_startup.sch",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/temp-core-startup/testbench/tb_temp_core_startup.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "dependency_binding:testbench:testbench=sim/xschemrc",
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/xschemrc",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "id": "pin:pdk",
         "check": "pin",
         "role": "pdk",
         "passed": true,
@@ -386,20 +437,84 @@
         }
       },
       {
+        "id": "pin:tool_version:tool=klt",
+        "check": "pin",
+        "role": "tool_version",
+        "tool": "klt",
+        "passed": true,
+        "value": "0.10.14.dev1019+g5e4add8f2ab8"
+      },
+      {
+        "id": "pin:tools",
         "check": "pin",
         "role": "tools",
         "passed": true,
         "value": {
-          "klt": "0.9.2",
+          "klt": "0.10.14.dev1019+g5e4add8f2ab8",
           "ngspice": "46",
           "xschem": "3.4.7"
         }
       }
-    ]
+    ],
+    "covered": [
+      "sim/bias-core-op-branch/run_op_branch.py",
+      "sim/bias-core-smoke/experiment.json",
+      "sim/bias-core-smoke/testbench/tb_bias_core_smoke.sch",
+      "sim/bias-core-startup/experiment.json",
+      "sim/bias-core-startup/testbench/tb_bias_core_startup.sch",
+      "sim/bin/corner-run.py",
+      "sim/bin/sim_common.py",
+      "sim/brownout-top/experiment.json",
+      "sim/brownout-top/run_brownout_campaign.py",
+      "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+      "sim/dr003-rows-por-chain-check/experiment.json",
+      "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
+      "sim/dr003-rows-startup-check/experiment.json",
+      "sim/dr003-rows-temp-core-startup-check/experiment.json",
+      "sim/dr003-rows-temp-core-startup-control/experiment.json",
+      "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+      "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
+      "sim/glitch-top/experiment.json",
+      "sim/glitch-top/run_glitch_campaign.py",
+      "sim/glitch-top/testbench/tb_temp_por_glitch.sch",
+      "sim/iq-top/experiment.json",
+      "sim/iq-top/run_iq_campaign.py",
+      "sim/iq-top/run_iq_sensitivity.py",
+      "sim/iq-top/testbench/tb_temp_por_iq_por.sch",
+      "sim/iq-top/testbench/tb_temp_por_iq_por_nat.sch",
+      "sim/iq-top/testbench/tb_temp_por_iq_total.sch",
+      "sim/native-device-characterization/experiment.json",
+      "sim/native-device-characterization/testbench/tb_native_device_char.sch",
+      "sim/pdk.json",
+      "sim/pnp-mismatch/run_pnp_mismatch.py",
+      "sim/pnp-mismatch/testbench/tb_pnp_mismatch.spice",
+      "sim/por-comparator-thresholds/experiment.json",
+      "sim/por-comparator-thresholds/run_thresholds_campaign.py",
+      "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds.sch",
+      "sim/por-comparator-thresholds/testbench/tb_por_comparator_thresholds_realbias.sch",
+      "sim/por-output-chain-deglitch/experiment.json",
+      "sim/por-output-chain-deglitch/testbench/tb_por_output_chain_deglitch.sch",
+      "sim/spiceinit",
+      "sim/supply-ramp-top/experiment.json",
+      "sim/supply-ramp-top/run_ramp_campaign.py",
+      "sim/supply-ramp-top/run_reassert_diagnosis.py",
+      "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch",
+      "sim/temp-core-accuracy-mc/experiment.json",
+      "sim/temp-core-accuracy-mc/run_accuracy_mc.py",
+      "sim/temp-core-startup-en-delayed/experiment.json",
+      "sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+      "sim/temp-core-startup-solver/run_solver_sweep.py",
+      "sim/temp-core-startup/experiment.json",
+      "sim/temp-core-startup/testbench/tb_temp_core_startup.sch",
+      "sim/xschemrc"
+    ],
+    "description": "Testbenches shipped: every sim/<experiment>/ testbench schematic, experiment manifest and campaign runner, plus the corner runner and the PDK pin (sim/pdk.json is hashed here, so a PDK re-pin drifts this attestation). The cold start is the runner's --dry-run on the smoke experiment: it netlists the testbench with xschem and prints the corner list and one deck, writing nothing under sim/. It does not run ngspice; the full PVT matrices are recorded under sim/*/records/. It needs xschem and the sky130 PDK, which a stock CI runner has not, so the cold start is marked local_only: `klt signoff --attest 9 ... --check` never runs it on any host -- it reports [SKIP] and carries the committed outcome, while still re-hashing every file listed here. Re-attesting (`--attest 9 ... -o`) does run it, as does `python3 sim/bin/corner-run.py sim/bias-core-smoke --dry-run` on its own. Item 9 is attested in record format (klayout-tools#5945): re-attest with `--records manifests/attestations/item-9.records -o manifests/attestations/item-9.json`, which renews one content-pinned line per covered file in the records file and writes a judgment envelope that pins only this inventory, so two PRs that edit different covered files merge without touching the envelope. See manifests/README.md."
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klayout_version": null,
+    "klt_version": "0.10.14.dev1019+g5e4add8f2ab8",
+    "klt_git_commit": "5e4add8f2ab827dde5bb4a1720eda739206bbd9e",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
@@ -407,7 +522,11 @@
         "path": "manifests/inventories/item-9.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:9c33158194cdce8f0406f39faf4f9dddc8e3e851b00a8d8149abac488393b1c9"
+      "content_hash": "sha256:adc9476e543799dd7a8ad45d91be7ef5926212414932a2319f84afefc4100d14",
+      "records": {
+        "path": "manifests/attestations/item-9.records",
+        "scope": "repo"
+      }
     }
   }
 }

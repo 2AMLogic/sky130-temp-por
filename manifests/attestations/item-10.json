@@ -24,7 +24,7 @@
         "role": "hygiene",
         "path": ".github/workflows/signoff-manifest.yml",
         "passed": true,
-        "content_hash": "sha256:cf9f10c19e20d854b2a7a70320f27d43156543fa4cdc8f091d3190de91821090"
+        "content_hash": "sha256:29ae58eda0ff16fbb1265c78b5936373fe04beda4a357a499cb1b5932993fb9c"
       },
       {
         "check": "present",
@@ -116,11 +116,14 @@
         "exit_status": 0,
         "passed": true
       }
-    ]
+    ],
+    "description": "Repo hygiene: the ratified target-spec rows (spec/target-spec.md), LICENSE and the CI workflows, backed by the stdlib-only audit commands self-checks.yml runs on every push. The SPICE campaigns, layout composition and DRC/LVS are not covered (see manifests/README.md, What CI covers)."
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klayout_version": null,
+    "klt_version": "0.10.14.dev1019+g5e4add8f2ab8",
+    "klt_git_commit": "5e4add8f2ab827dde5bb4a1720eda739206bbd9e",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@5e4add8f2ab827dde5bb4a1720eda739206bbd9e",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
