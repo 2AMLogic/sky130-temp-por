@@ -5,8 +5,9 @@ per-rail ramp requests of the discharged-node control
 ([`../20261223-203840-fcec3c14/`](../20261223-203840-fcec3c14/README.md)) on
 the batch fleet with `reltol=1e-4` on the testbench's `.options` line and
 nothing else changed. From 22:53 to 00:19 UTC every launch the client
-requested was refused with `batch_no_capacity`: in 12 attempts over three
-requests no unit of the grid's 90 was admitted. **No leg has a fleet result
+completed submit attempt was refused with `batch_no_capacity`: of 12 attempts
+over three requests, 11 ended in a refusal and one was ended by this run, and
+no unit of the grid's 90 was admitted. **No leg has a fleet result
 from this window**, so the sixth window's reading stands
 ([`../20261226-195408-8c162f5e/`](../20261226-195408-8c162f5e/README.md)):
 12 of the 45 extracted corners have a fleet result at this tolerance, 6
@@ -26,26 +27,27 @@ What is new here is on two sides.
   ones, which ran in the third and fourth windows, now has a one-corner
   request on file, so no corner of the grid depends on the fleet admitting a
   rail whole.
-- **The blocker, read from the ledger.** The provisioner's read-only `status`
-  read, taken six times between 23:56 and 00:18 UTC, names the vCPU that
-  every refusal counts as in flight: **four `armed` `request-` holds of ended
-  jobs, 32 vCPU each, 128 of the 224 vCPU budget, the same four in every
-  read**, the oldest written on 2026-12-25 02:06 UTC. Three are those of
-  2AMLogic/2am#10366 (open, operator-held); the fourth was written on
-  2026-12-26 07:05 UTC and is not in that issue's table. With 128 vCPU held,
-  a launch fits only when 64 vCPU or less is running and no other launch is
-  counted; the inventory read 96 or 112 vCPU in use in 65 of its 84 reads
-  and 64 in 3, and in the same hours the fleet listed nineteen other clients'
-  sim jobs for the first time and none of this run's. The six windows before
-  this one cited 2AMLogic/2am#10251, closed, for the holds their refusals
-  counted.
+- **Holds in the ledger.** The provisioner's read-only `status` read, taken
+  six times between 23:56 and 00:18 UTC, shows **the same four `armed`
+  `request-` holds in every read, 32 vCPU each, 128 of the 224 vCPU budget**,
+  the oldest written on 2026-12-25 02:06 UTC. Their job states read `done`,
+  `failed`, `unknown` and `unknown`. Three are those of 2AMLogic/2am#10366
+  (open, operator-held); the fourth was written on 2026-12-26 07:05 UTC and is
+  not in that issue's table. While those four are held, a launch fits only
+  when 64 vCPU or less is running and no other launch is counted; the
+  inventory read 96 or 112 vCPU in use in 65 of its 84 reads and 64 in 3, and
+  in the same hours the fleet listed nineteen other clients' sim jobs for the
+  first time and none of this run's. The refusals give the in-flight vCPU in
+  aggregate, so the reads do not attribute all of it (below). The six windows
+  before this one cited 2AMLogic/2am#10251, closed, for the holds their
+  refusals counted.
 
 | file | what |
 |---|---|
 | [`pextb-grid/`](pextb-grid/) | the inputs: [`tb-ramp.spice`](pextb-grid/tb-ramp.spice) is the control's testbench with `reltol=1e-4` appended to its `.options` line (`sha256:c0dc93f0...`), the three `request-ramp-<rail>.json` are the control's, the thirteen `request-ramp-<rail>-<corner>.json` of the fifth and sixth windows are byte-identical copies, and twenty-eight more `request-ramp-<rail>-<corner>.json` are new: each its rail's request narrowed in `process` and `temperature_c` alone |
 | [`preflight/`](preflight/) | the first attempt's one-corner local pre-flight at `tt/3.300V/27C`, **copied, not re-run**: same pinned build, same inputs, same corner, so the same deck. Its README section there says what it shows |
 | [`comparison/compare_partial.py`](comparison/compare_partial.py) | the harness for a grid the fleet did not admit whole, the sixth window's, changed in its docstrings alone. It derives nothing here: it refuses a record with no report (`no report to read`). `--selftest` and `--exercise-on-control` pass |
-| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the whole-grid harness, the sixth window's, changed in its `SUPPLEMENTARY` table (the forty-one one-corner requests), its input-origin record, its docstring and one selftest case. It has not been run on a whole grid. `--selftest` and `--exercise-on-control` pass |
+| [`comparison/compare_reltol.py`](comparison/compare_reltol.py) | the whole-grid harness, the sixth window's, changed in its `SUPPLEMENTARY` table (the forty-one one-corner requests), its input-origin record, its request-path check (the sixth window's path is accepted only for a byte-identical file there), its docstring and its selftest. It has not been run on a whole grid. `--selftest` and `--exercise-on-control` pass |
 | [`fleet/`](fleet/) | what the fleet did and how it was driven: [`submits.tsv`](fleet/submits.tsv), every attempt with its result; `submit-error-*.json`, the first refusal of each request in full; [`klt-stderr/`](fleet/klt-stderr/), the client's stderr of every attempt, envelope included; [`fleet-condition.txt`](fleet/fleet-condition.txt), the `klt sim --list-jobs` inventory about once a minute; [`fleet-holds.txt`](fleet/fleet-holds.txt) and [`fleet-status/`](fleet/fleet-status/), the provisioner's `status --json` about once every five minutes, each read whole; [`timelines/`](fleet/timelines/), every request's timeline and the four chain logs; and the submit, chain and monitor scripts |
 
 ## Inputs: the sixth window's seventeen unchanged, twenty-eight one-corner requests added
@@ -125,12 +127,14 @@ vCPU left (floor 2) — the spot quota is shared with ci-spot (batch-fleet.md
 attempt(s))
 ```
 
-**The in-flight vCPU is four armed holds.** The envelopes give it only in
-aggregate and name no owner. The provisioner's own `status --json` does: in
-each of the six reads under [`fleet/fleet-status/`](fleet/fleet-status/)
-(23:56:28 to 00:18:08 UTC) the reservations that are not waiting launches are
-these four, with the same ids, jobs and states every time, and nothing else
-except in the last read one `request-` hold twenty seconds old:
+**Four armed holds in the sampled interval.** The envelopes give the in-flight
+vCPU only in aggregate; the one owner they name is the 64 vCPU under two
+durable requests of finished jobs. The provisioner's own `status --json`
+lists reservations: in each of the six reads under
+[`fleet/fleet-status/`](fleet/fleet-status/) (23:56:28 to 00:18:08 UTC) the
+reservations that are not waiting launches are these four, with the same ids,
+jobs and states every time, and nothing else except in the last read one
+`request-` hold twenty seconds old:
 
 | request hold, written | job | job state | gate | vCPU |
 |---|---|---|---|---:|
@@ -141,10 +145,17 @@ except in the last read one `request-` hold twenty seconds old:
 
 The oldest reservation each read reports is the first of these,
 `2026-12-25T02:06:28Z`. The first three rows are the table of
-2AMLogic/2am#10366; the fourth is not in it. So with 96 vCPU running the
-budget is exactly full before any launch is tried (96 + 128 = 224), which is
-the `0 vCPU left` of five refusals, and a launch fits only when 64 vCPU or
-less is running and no other client's launch is counted.
+2AMLogic/2am#10366; the fourth is not in it. The job states are as the reads
+give them: one `done`, one `failed` and two `unknown`, and whether the
+`unknown` jobs have ended is not established here. While the four are held,
+96 vCPU running fills the budget exactly (96 + 128 = 224), and a launch fits
+only when 64 vCPU or less is running and no other launch is counted.
+
+**What the reads do not cover.** They begin at 23:56:28 UTC. Two refusals
+before that, at 23:25:39 and 23:36:29 UTC, counted 160 vCPU in flight, 32
+more than the four holds; the second names no other launch with unconfirmed
+admission. That 32 vCPU is not attributed here, and nothing shows what made
+up the in-flight figure of any refusal before the first read.
 
 **The inventory.** The 84 reads of
 [`fleet/fleet-condition.txt`](fleet/fleet-condition.txt), 22:53:32 to
@@ -164,7 +175,8 @@ at 00:18:08. The `klt sim --list-jobs` inventory first lists nineteen other
 sim jobs between 23:19:53 and 00:18:32 UTC, and the six `status` reads hold
 nine sim instances of other clients with launch times from 23:33:33 to
 00:17:07 UTC. No job of this record appears in any read's reservations, and
-none of this run's 66 launch attempts was admitted.
+none of the 66 launch attempts counted by this run's eleven refusals was
+admitted.
 
 | Request | Attempts (UTC) | Result |
 |---|---|---|
@@ -189,8 +201,9 @@ boundary at 23:14:46; its two later requests were never started.
 The `STOP` was removed at 23:14:50 and one chain started at 23:15:00, on
 `tt/2.970V/125C` first and then the other three `uic`-failing corners with no
 fleet result, then the twenty-eight. At 23:56 the first `status` read showed
-the four armed holds and no reservation of this run: the in-flight vCPU the
-refusals count is theirs, so the suspicion is not supported, and a second
+the four armed holds and no reservation of this run: 128 vCPU was held by
+others, so the suspicion was judged unsupported (the read does not cover the
+refusals at 23:03), and a second
 chain was started at 23:57:35 from the far end of the list, `tt/2.970V/-40C`
 first, so that the two could not reach the same request. A `STOP` was
 written at 00:12:37 UTC; each runner stopped at its next boundary after its
@@ -224,14 +237,14 @@ corners and 12 extracted legs.
    requests are committed, each checked by both harnesses against its rail,
    and with the third and fourth windows' they cover all 45 corners. The
    next window needs no rail to be admitted whole.
-2. **The budget is held, not the fleet.** The inventory read 4 to 6 instances
-   of a cap of 50 all window. The 128 vCPU in flight that every refusal
-   counted are the four `armed` `request-` holds above, which have stood
-   since 2026-12-25 02:06 UTC at the latest; with them 96 vCPU of running
+2. **Four holds occupy more than half the budget.** The inventory read 4 to 6
+   instances of a cap of 50 all window. In the sampled interval, 23:56 to
+   00:18 UTC, four `armed` `request-` holds reserve 128 of 224 vCPU, the oldest
+   written on 2026-12-25 02:06 UTC; while they are held, 96 vCPU of running
    jobs exhaust the budget. The fleet went on admitting other clients' jobs
    in the same hours (above); what it did not do in this window is admit one
-   of this run's. 2AMLogic/2am#10366, open and operator-held, tracks the
-   holds' release.
+   of this run's. 2AMLogic/2am#10366, open and operator-held, tracks three of
+   the holds.
 3. **Nothing about the circuit is measured here.** No deck ran. The sixth
    window's findings and their limits stand as written.
 

@@ -382,10 +382,13 @@ def repeat_relative(reference: dict, repeat: dict, where: str) -> float | None:
     return max(diffs, default=None)
 
 
-def allowed_request_rels(request_rel: str) -> tuple[str, str]:
-    """The request paths a report of this record may name: this record's file, or the same file of the record
-    the inputs were copied from."""
-    return request_rel, request_rel.replace(RECORD.name, INPUT_ORIGIN_RECORD)
+def allowed_request_rels(request: Path, request_rel: str, records: Path = PEX / "records") -> tuple[str, ...]:
+    """The request paths a report of this record may name: this record's file and, only when the record the
+    inputs were copied from holds a byte-identical copy of it, that record's."""
+    origin = records / INPUT_ORIGIN_RECORD / "pextb-grid" / request.name
+    if RECORD.name in request_rel and origin.is_file() and origin.read_bytes() == request.read_bytes():
+        return request_rel, request_rel.replace(RECORD.name, INPUT_ORIGIN_RECORD)
+    return (request_rel,)
 
 
 def check_report(
@@ -416,8 +419,8 @@ def check_report(
     )
     check(testbench.get("netlist_sha256") == f"sha256:{tb_sha256}", f"{name}: netlist_sha256 is not the committed testbench's")
     path = (testbench.get("request") or {}).get("path")
-    allowed = allowed_request_rels(request_rel)
-    check(path in allowed, f"{name}: request path {path!r} is neither of {allowed}")
+    allowed = allowed_request_rels(request, request_rel)
+    check(path in allowed, f"{name}: request path {path!r} is not one of {allowed}")
     rows = index_rows(report.get("delta") or [], MEASUREMENTS)
     check(len(rows) == len(corners) * len(MEASUREMENTS), f"{name}: {len(rows)} rows, expected {len(corners)} x {len(MEASUREMENTS)}")
     check(set(rows) == {(corner, m) for corner in corners for m in MEASUREMENTS}, f"{name}: (corner, measurement) key set differs from corners x cards")
@@ -1063,6 +1066,22 @@ def selftest() -> int:
         planned_requests(Path(tmp))
         (Path(tmp) / "pextb-grid" / "request-ramp-3p300-ff27c.json").unlink()
         failures += _expect_error("missing request of an unrun corner", lambda: planned_requests(Path(tmp)), "request-ramp-3p300-ff27c.json is missing")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        here, origin = (Path(tmp) / r / "pextb-grid" for r in (RECORD.name, INPUT_ORIGIN_RECORD))
+        here.mkdir(parents=True)
+        origin.mkdir(parents=True)
+        for request_name in ("copied", "added", "changed"):
+            (here / f"request-{request_name}.json").write_text("{}")
+        (origin / "request-copied.json").write_text("{}")
+        (origin / "request-changed.json").write_text("{ }")
+        for request_name, copied in (("copied", True), ("added", False), ("changed", False)):
+            rel = f"records/{RECORD.name}/pextb-grid/request-{request_name}.json"
+            want = (rel, rel.replace(RECORD.name, INPUT_ORIGIN_RECORD)) if copied else (rel,)
+            got = allowed_request_rels(here / f"request-{request_name}.json", rel, Path(tmp))
+            if got != want:
+                print(f"selftest: {request_name} request allows {got}, expected {want}")
+                failures += 1
 
     tb_lines = tb.decode().split("\n")
     include = ".include ../../../../../../design/netlist/temp_por_top.spice"

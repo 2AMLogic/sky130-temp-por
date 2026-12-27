@@ -44,8 +44,9 @@ answers for is refused, naming it; so is a request with fewer reported jobs than
 This record's testbench, rail requests and thirteen one-corner requests are
 byte-identical copies of the sixth submit window's (``20261226-195408-8c162f5e``),
 itself the fifth window's; its submits read them from this
-record, and a report's ``request.path`` may name either record's ``pextb-grid/``
-(``compare_reltol.check_report``, shared with the whole-grid harness). The
+record, and such a report's ``request.path`` may name either record's ``pextb-grid/``
+(``compare_reltol.check_report``, shared with the whole-grid harness); the earlier
+path is accepted only where that record holds a byte-identical file. The
 request's content is still checked against this record's committed file by sha256.
 The twenty-eight one-corner requests for the corners whose control class is
 ``sustained_release`` are new in this record, each its rail's narrowed like the
@@ -816,9 +817,16 @@ def selftest() -> int:
     check_slots(partial("job-b", "unknown"), [shards[0], launched], "leg")
     failures += expect_error(lambda: check_slots(partial("job-old", "unlaunched"), [shards[0], launched], "leg"), "the shard map says job-b")
     failures += expect_error(lambda: check_slots(partial("job-b", "unlaunched"), [shards[0], launched], "leg"), "older than the launch")
-    # The validator both harnesses share accepts this record's and the input-origin record's request paths only.
-    own = f"records/{RECORD.name}/pextb-grid/request-x.json"
-    failures += 0 if cr.allowed_request_rels(own) == (own, f"records/{cr.INPUT_ORIGIN_RECORD}/pextb-grid/request-x.json") else 1
+    # The validator both harnesses share accepts the input-origin record's path only for a byte-identical file there.
+    with tempfile.TemporaryDirectory() as tmp:
+        request = Path(tmp) / "request-x.json"
+        request.write_text("{}")
+        origin = Path(tmp) / cr.INPUT_ORIGIN_RECORD / "pextb-grid"
+        own = f"records/{RECORD.name}/pextb-grid/request-x.json"
+        failures += 0 if cr.allowed_request_rels(request, own, Path(tmp)) == (own,) else 1
+        origin.mkdir(parents=True)
+        (origin / request.name).write_text("{}")
+        failures += 0 if cr.allowed_request_rels(request, own, Path(tmp)) == (own, own.replace(RECORD.name, cr.INPUT_ORIGIN_RECORD)) else 1
     print("selftest: ok" if not failures else f"selftest: {failures} failure(s)")
     return 1 if failures else 0
 
