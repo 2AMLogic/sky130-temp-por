@@ -5769,6 +5769,43 @@ class LostAttemptDisposition(RetryAfterInterruption):
         self._retry()
         self.assertEqual(len(self.calls), 1, "capacity is back: the interrupted pilot is submitted exactly once")
 
+    def test_a_report_replaced_between_two_reads_lends_no_interruption_to_the_collected_entry(self):
+        """Issue #846: ``ledger_collected`` with only a path (the pre-retry recorder, ``persist_report_interruption``) read ``report.json``
+        twice, once for the entry's fields and once for its interruption.  A retry replacing the report in between put the replacement's
+        interruption on the earlier job's entry.  Here the first read is job A's completed report and the second job B's interruption: the
+        entry used to say A was interrupted, and now says A completed after one read."""
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        d.mkdir(parents=True)
+        rp = d / "report.json"
+        completed = json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-A", "state": "done"}}})
+        replacement = json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": "klt-sim-B", "state": "interrupted"}}})
+        rp.write_text(completed)
+        reads = []
+
+        def read_text(self, first=completed, then=replacement):
+            reads.append(self)
+            return first if len(reads) == 1 else then
+
+        with mock.patch.object(Path, "read_text", read_text):
+            ev = rb.ledger_collected("r1", {"tag": "control"}, {"job": "control__tt_-40c", "corners": []}, d, {"job_id": "klt-sim-A", "exit": None, "status": "pass"})
+        self.assertEqual((ev["fleet_job_id"], ev["state"], ev["report_status"]), ("klt-sim-A", "done", "pass"))
+        self.assertEqual(reads, [rp])  # one read: the replacement never took part
+
+    def test_an_attach_that_carries_its_report_text_is_recorded_without_a_temporary_file(self):
+        """Issue #846: the attach's text is the entry's evidence as it is, the empty string included.  The writer used to park it in a
+        temporary directory and read it back; with temporary-directory creation disabled the entry is still the attach's text, and an attach
+        that received nothing records no report rather than the directory's own."""
+        d = self.td / "r1" / "control" / "control__tt_-40c"
+        d.mkdir(parents=True)
+        (d / "report.json").write_text(json.dumps({"status": "error", "corners": [], "environment": {"remote": {"job_id": "klt-sim-later", "state": "interrupted"}}}))
+        attached = json.dumps({"status": "pass", "corners": [], "environment": {"remote": {"job_id": "klt-sim-early", "state": "done"}}})
+        req, job = {"tag": "control"}, {"job": "control__tt_-40c", "corners": []}
+        with mock.patch.object(tempfile, "TemporaryDirectory", side_effect=AssertionError("a temporary directory")):
+            ev = rb.ledger_collected("r1", req, job, d, {"job_id": "klt-sim-early", "exit": 0, "status": "pass", "report_text": attached})
+            silent = rb.ledger_collected("r1", req, job, d, {"job_id": "klt-sim-early", "exit": 1, "status": "NO-JSON", "report_text": ""})
+        self.assertEqual((ev["fleet_job_id"], ev["state"], ev["report_status"]), ("klt-sim-early", "done", "pass"))
+        self.assertEqual((silent["state"], silent["report_status"]), (None, None))  # the directory's report is not what this attach received
+
     def test_adopting_an_older_upload_leaves_a_newer_collected_report_and_receipt_in_place(self):
         """Review of 768bc9a9 (2): the replacement is collected and passing; an adopted upload that is OLDER than it is history, so the
         replacement's report and receipt stay where ``collect`` reads them and the ledger still names the replacement as current."""
