@@ -1,8 +1,16 @@
 # DR-005: `temp_buffer` scope, PTAT/CTAT output load assumption, and the Sensor-output row
 
-- **Status**: proposed (recommendation only; ratification is the two-key
-  ceremony, not this record). Awards no T1 tier, relaxes nothing, and does not
-  edit `README.md`'s table or any ratified row.
+- **Status**: ratified (two-key path, issue #137) — **scoped**: (a)
+  `temp_buffer` is out of the wave-1 port and PTAT/CTAT ship unbuffered, with
+  the reopen triggers of (a); (b) the testbench load rules of (b) bind every
+  `temp_core` accuracy record, and the consumer pad-load requirement of (b)2
+  is set to `Rload >= 1 Gohm` on `PTAT` by
+  `sim/temp-core-pad-load/records/20261203-211141-df3355b8` (the value (b)2
+  named as a starting point, confirmed and not moved by that record); (c) the
+  README "Sensor output" row's Target column reads per (c) at that value.
+  The Stretch column (digital out via SAR pairing) stays out of wave 1 and is
+  not ratified. No numeric accuracy bound is released (`[TBD-1]` is DR-007's).
+  Awards no T1 tier, relaxes nothing, touches no other row.
 - **Date**: 2026-10-09
 - **Decided by**: Loom Builder agent, issue #125
 
@@ -155,14 +163,14 @@ and any future accuracy claim):
 
 ## Spec lines affected
 
-- README.md target-spec row "Sensor output" (currently `[TBD]`,
-  "draft: analog PTAT + CTAT pads"): recommended wording in (c). **Not
-  edited here.**
+- README.md target-spec row "Sensor output" (was `[TBD]`,
+  "draft: analog PTAT + CTAT pads"): per the ratification (Status above),
+  its Target column carries the wording of (c) at `Rload >= 1 Gohm`.
 - `design/temp_core.md` `PTAT` interface row and the matching `.sch` header
-  text say "high-impedance load" without a value: recommend a follow-up to
-  point at this record once ratified. Not edited here.
-- DR-002 hierarchy (`temp_buffer` layer): unchanged; its status
-  becomes "deferred, reopen triggers in DR-005" if this record is ratified.
+  text say "high-impedance load" without a value: a follow-up points them at
+  this record. Not edited by the ratification.
+- DR-002 hierarchy (`temp_buffer` layer): unchanged; its status is
+  "deferred, reopen triggers in DR-005".
 - No ratified row (operating temperature, supply) is touched.
 
 ## Consequences
@@ -182,3 +190,42 @@ and any future accuracy claim):
   front ends and for probe/pad leakage at 125 C; the digital-out stretch
   will need either a high-Z ADC input or a `temp_buffer`, so this decision
   may be reversed when that stretch is promoted.
+
+## Evidence since 2026-10-09 (disclosed at ratification, 2026-12-28)
+
+Added by the ratification PR (issue #137). Nothing above is rewritten. This
+section records the sky130 run "Consequences" asked for, which did not exist
+at the record's date.
+
+**The pad-load record (b) asked for.** `sim/temp-core-pad-load/` (issue
+#598), corrected record `20261203-211141-df3355b8`: one `klt sim` request at
+one operating point (`tt` / 27 °C / 3.3 V), `bias_core` and `temp_core`
+sharing `IBIAS`, each pad loaded to VSS. Against the 1 TΩ / 0 F reference
+(PTAT 1.4140905 V, CTAT 0.6582613 V):
+
+| load | PTAT change (settled) | CTAT change (settled) |
+|---|---|---|
+| 1 GΩ on PTAT | −3.178e-03 (−4.494 mV) | 0 |
+| 100 MΩ on PTAT | −3.093e-02 (−43.73 mV) | 0 |
+| 1 GΩ on CTAT | −7.13e-04 (−1.009 mV, through the loop) | −0.133 mV |
+| 100 MΩ on CTAT | −7.22e-03 (−10.21 mV, through the loop) | −1.334 mV |
+| 1 GΩ on both | −3.889e-03 (−5.500 mV) | −0.133 mV |
+| 100 MΩ on both | unusable operating point (non-physical branch) | — |
+
+- PTAT's source resistance is **3.19 MΩ measured** (3.188 MΩ from the 1 GΩ
+  row, 3.191 MΩ from the 100 MΩ row), replacing the ~3 MΩ drawn-geometry
+  estimate in "Re-derivation" above. CTAT's is 202 kΩ.
+- At 1 GΩ on PTAT the cost is **−0.318 %, about 0.95 K at 300 K before
+  trim**: the "~0.3 %, ~1 K" first-order row above is confirmed, not moved.
+  That is why this ratification sets the (b)2 requirement at the 1 GΩ the
+  record named as its starting point.
+- One corner only, no PVT, no mismatch. The measurements carry
+  `spec_row: "sensor-output"` and no limit; the record is informational and
+  is graded against nothing. Citing it for the `sensor-output` row is #599's.
+- A consumer on CTAT alone shifts PTAT through the ΔVBE loop (−7.2e-03 at
+  100 MΩ), an effect the first-order table above does not model. The
+  pad-load requirement is on PTAT, as (b)2 states; a consumer loading CTAT
+  is bounded by the loop, not by CTAT's own source resistance.
+- `design/temp_core.md` and the `.sch` header still say "high-impedance
+  load" without a value; pointing them here is the follow-up that "Spec
+  lines affected" names.

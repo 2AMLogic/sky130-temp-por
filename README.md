@@ -26,7 +26,8 @@ compares MOS flavour since the 5 V devices' `hvi` marker was drawn in #467. Item
 is clean against the block-specific supply spec (#260). Items 5 to 8 are unmet.
 `spec/` is partially ratified: DR-003 finalized the operating-temperature
 and supply rows through the two-key process (their values are in
-`spec/target-spec.md`), while the remaining target rows
+`spec/target-spec.md`), and DR-005 the Sensor-output row's Target column
+(issue #137); the remaining target rows
 are still explicit placeholders (`spec/README.md`,
 `spec/decision-records/`, `ratification/`). See "Target specification"
 below for the maturity-ladder detail. sky130 is fully supported by the
@@ -61,15 +62,18 @@ be re-derived against sky130 models, and supply-ramp-rate coverage belongs in
 the testbench matrix from the start — a POR that is only ever simulated with
 one ramp rate has not been verified at all.
 
-## Target specification (partially ratified — DR-003, issue #78; remaining rows TBD)
+## Target specification (partially ratified — DR-003, issue #78, and DR-005, issue #137; remaining rows TBD)
 
 Ratified by [DR-003](spec/decision-records/DR-003-ratify-target-spec-recommendation.md)
 through the two-key path, per the operator ruling of 2026-10-02 on issue #31:
-**only** the operating-temperature and supply rows are final, and their values live
+the operating-temperature and supply rows are final, and their values live
 in [`spec/target-spec.md`](spec/target-spec.md)
 ([DR-008](spec/decision-records/DR-008-relocate-ratified-target-spec-rows.md)).
-Every other row
-is an explicit placeholder (`[TBD-n]`, numbering per DR-003) until measured;
+[DR-005](spec/decision-records/DR-005-temp-buffer-scope-and-load-assumption.md)
+is ratified through the same path (issue #137): the Sensor-output row's Target
+column is final at unbuffered analog PTAT + CTAT pads with a consumer pad load
+of `Rload >= 1 GΩ` on PTAT; its Stretch column is not. Every other row is an
+explicit placeholder (`[TBD-n]`, numbering per DR-003) until measured;
 no T1 tier is awarded and no draft number below is a ratified target.
 The supply value follows [DR-001](spec/decision-records/DR-001-supply-flavor.md),
 which is itself still `proposed`; DR-003 is what ratifies the supply row.
@@ -79,7 +83,7 @@ DR-001 and DR-002 remain `proposed`.
 |---|---|---|---|
 | Operating temperature | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Temperature error, untrimmed | [TBD-1] | [TBD-1] | not ratified |
-| Sensor output | [TBD] (draft: analog PTAT + CTAT pads) | [TBD] (draft: digital out via SAR pairing) | not ratified |
+| Sensor output | analog PTAT + CTAT pads, unbuffered; consumer pad load `Rload >= 1 GΩ` on PTAT ([DR-005](spec/decision-records/DR-005-temp-buffer-scope-and-load-assumption.md); cost at 1 GΩ −0.318 %, about 0.95 K at 300 K before trim, `sim/temp-core-pad-load/records/20261203-211141-df3355b8`) | [TBD] (draft: digital out via SAR pairing; out of wave 1) | Target ratified (DR-005); stretch not ratified |
 | POR thresholds VPOR↑ / VPOR↓ | [TBD-2] (re-derive against sky130 models) | — | not ratified |
 | POR hysteresis | [TBD-3] | — | not ratified |
 | Supply | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
@@ -96,7 +100,8 @@ layout DRC/LVS-clean → post-layout re-verification → shuttle seat →
 measured silicon. **Current position: schematic complete and netlisted,
 with per-cell PVT sim results recorded in `sim/`; spec ratification and
 layout are both advancing in parallel rather than in strict ladder order —
-DR-003 has ratified the operating-temperature and supply rows while the
+DR-003 has ratified the operating-temperature and supply rows, DR-005 the
+Sensor-output target, while the
 remaining target rows stay open, and `layout/` has the
 assembled `temp_por_top` block, with clean DRC and a full-block LVS match
 (154/154 devices) that includes the native startup-assist device

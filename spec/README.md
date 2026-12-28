@@ -11,9 +11,9 @@
   decision itself). The table below is the index of every `DR-*.md` file;
   the status is copied from each file's own `Status` line, and the last
   column names the README target-specification row(s) the record addresses.
-  `DR-004` through `DR-013` are all `proposed` recommendations awaiting the
-  two-key ceremony (see [`ratification/`](../ratification/)) — none of them
-  is ratified.
+  `DR-004` and `DR-006` through `DR-013` are all `proposed` recommendations
+  awaiting the two-key ceremony (see [`ratification/`](../ratification/)) —
+  none of them is ratified. `DR-005` is `ratified`; its row says what it releases.
 
   | Decision | Subject | Status | README target row(s) addressed |
   |---|---|---|---|
@@ -21,7 +21,7 @@
   | [`DR-002`](decision-records/DR-002-architecture-carryover.md) | Adopt `gf180-temp-por`'s shared-core / two-tier POR architecture as sky130's starting topology | `proposed` (input to a future schematic-entry issue; adopts a topology, does not verify it) | none (architecture, not a spec row) |
   | [`DR-003`](decision-records/DR-003-ratify-target-spec-recommendation.md) | Recommended values for README.md's DRAFT target-specification table | `ratified` (two-key path, issue #78) — **scoped**: only row 1 (operating temperature, −40…+125 °C) and row 6 (supply, 2.97–3.63 V per `DR-001`) are final; all other rows stay `[TBD]` | rows 1 and 6 final; all other rows deferred |
   | [`DR-004`](decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) | Recommended sky130 VPOR↑/VPOR↓, hysteresis and supply-ramp rows (from committed #98/#102 evidence) | `proposed` (recommendation only; ratification is the two-key ceremony) | POR thresholds `[TBD-2]`, POR hysteresis `[TBD-3]`, Supply-ramp coverage |
-  | [`DR-005`](decision-records/DR-005-temp-buffer-scope-and-load-assumption.md) | `temp_buffer` scope, PTAT/CTAT output load assumption, and the Sensor-output row | `proposed` (recommendation only; ratification is the two-key ceremony) | Sensor output (`[TBD]`); discusses `[TBD-1]`/`[TBD-5]` as constraints without recommending them |
+  | [`DR-005`](decision-records/DR-005-temp-buffer-scope-and-load-assumption.md) | `temp_buffer` scope, PTAT/CTAT output load assumption, and the Sensor-output row | `ratified` (two-key path, issue #137) — **scoped**: `temp_buffer` is out of wave 1 and PTAT/CTAT ship unbuffered; the (b) testbench load rules bind, with the consumer pad load set to `Rload >= 1 Gohm` on PTAT by `sim/temp-core-pad-load/records/20261203-211141-df3355b8`; the Sensor-output Target column reads per (c). Stretch column not ratified; no accuracy bound released | Sensor output — Target column final (`Rload >= 1 Gohm`); Stretch `[TBD]`; `[TBD-1]`/`[TBD-5]` discussed as constraints, not recommended |
   | [`DR-006`](decision-records/DR-006-iq-rows-recommendation.md) | Recommended sky130 Iq rows (`[TBD-4..6]`) from the committed `sim/iq-top` evidence, and the two-key decision review after the E12/E12b solver-sensitivity records | `proposed` (recommendation only; ratification is the two-key ceremony) | Iq (block total): `[TBD-4]` por-iq, `[TBD-5]` temp-iq, `[TBD-6]` iq-total — not recommendable; §6 (2026-12-04) releases nothing because 7 of 45 iq-total corners (nominal included) have no physical landing in any of five runs, and names the missing evidence, owners and reopen triggers |
   | [`DR-007`](decision-records/DR-007-temp-core-accuracy-recommendation.md) | `temp_core` accuracy (`[TBD-1]`): the 3-sigma mismatch figure is real; recommended design change and a provisional budget | `proposed` (recommendation only; ratification is the two-key ceremony) | Temperature error, untrimmed `[TBD-1]` (both the untrimmed and 1-point-trim columns) |
   | [`DR-008`](decision-records/DR-008-relocate-ratified-target-spec-rows.md) | Relocate the two ratified target-spec rows (1 and 6) from README.md to `spec/target-spec.md` so README prose edits stop staling item 10 | `proposed` (restructure only; changes no value or row status; does not self-ratify) | rows 1 and 6 — location only |
