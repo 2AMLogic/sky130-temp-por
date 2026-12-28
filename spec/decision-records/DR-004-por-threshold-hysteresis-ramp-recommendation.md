@@ -1,8 +1,14 @@
 # DR-004: Recommended sky130 VPOR↑/VPOR↓, hysteresis and supply-ramp rows (from committed #98/#102 evidence)
 
-- **Status**: proposed (recommendation only; ratification is the two-key
-  ceremony, not this record). Awards no T1 tier, relaxes nothing, and does not
-  edit `README.md`'s table.
+- **Status**: ratified (two-key path, issue #137) — **scoped**: the
+  recommendations stand as written. README.md rows "POR thresholds" and
+  "POR hysteresis" carry the §2a / §3a corner envelopes marked "provisional,
+  corner-only"; the numeric bounds and the hysteresis ceiling stay `[TBD-2]`
+  / `[TBD-3]`, and "Supply-ramp coverage" stays a structural requirement with
+  no numeric ramp-rate envelope. **No numeric limit is released**, so those
+  three rows remain `not ratified` and none moves to `spec/target-spec.md`.
+  Evidence published after this record's date is disclosed in "Evidence
+  since 2026-10-09" below. Awards no T1 tier and relaxes nothing.
 - **Date**: 2026-10-09
 - **Decided by**: Loom Builder agent, issue #123
 
@@ -154,10 +160,10 @@ rate; brown-out/dip behavior (porting-plan §3.4); rates outside 500 V/s to
 
 README.md "Target specification" rows "POR thresholds VPOR↑ / VPOR↓"
 (`[TBD-2]`), "POR hysteresis" (`[TBD-3]`) and "Supply-ramp coverage" (`[TBD]`).
-This record changes none of them; if the operators ratify it, the
-recommended edit is limited to annotating rows 2/3 with the 2a/3a corner
-envelopes marked "provisional, corner-only", leaving the numeric bounds and
-the ceiling `[TBD]`. Rows 1 and 6 (final per DR-003) are untouched.
+Per the ratification (Status above), the edit is limited to annotating
+rows 2/3 with the 2a/3a corner envelopes marked "provisional, corner-only";
+the numeric bounds and the ceiling stay `[TBD]`, and row 8 stays a structural
+requirement. Rows 1 and 6 (final per DR-003) are untouched.
 
 ## Consequences
 
@@ -174,3 +180,46 @@ the ceiling `[TBD]`. Rows 1 and 6 (final per DR-003) are untouched.
   `temp_por_top` ramp grid (blocked by fleet capacity and #86).
 - If the as-drawn ramp grid later contradicts the #102 isolated-comparator
   edges, a new record supersedes this one; it is not silently reinterpreted.
+
+## Evidence since 2026-10-09 (disclosed at ratification, 2026-12-28)
+
+Added by the ratification PR (issue #137). Nothing above is rewritten. This
+section records what `main` gained after the record's date, so the
+"missing evidence" lists above are not read as current. None of it
+contradicts a recommendation above; each item fills a gap that item named,
+and the recommendation to keep the numeric bounds `[TBD]` stands.
+
+1. **Post-layout, `por_comparator` (issue #124,
+   `layout/por_comparator/pex/README.md`).** Fills the post-layout half of
+   §2b item 4 for the isolated comparator (other sweep rates and the
+   assembled block stay open). Extracted lumped-RC parasitics move VPOR↑ by
+   −1.7…0.0 mV, VPOR↓ by −2.0…+0.2 mV and hysteresis by −1.4…+1.2 mV over
+   the 15 corners (real-bias-core; ideal-bias −1.8…+0.1, −1.6…+2.0 and
+   −3.5…+1.4 mV), mostly at or below the 2 mV sample step. The §2a and §3a
+   envelopes are unchanged by it. Not modelled: lateral coupling and
+   distributed RC. The block-level grid is #454.
+2. **Mismatch Monte Carlo (issues #348 and #749,
+   `manifests/yield/por-thresholds-vup-999676dc/README.md`).** Fills §2b
+   item 1. 15,000 nominal local-mismatch draws of the real-bias-core
+   comparator, 1,000 at each of the 15 corners, unguarded 100 V/s.
+   **265 of the 15,000 draws (10–24 per corner) have VPOR↑ above 2.97 V**;
+   per-corner σ is 0.118–0.125 V; the worst corner is `ss`/125 °C at
+   empirical yield 0.976, and its sample size is `insufficient`. All 15
+   negative controls were detected. So the **+257 mV in §2a is a
+   corner-to-corner figure with no mismatch in it and is not the design
+   margin** (Consequences said so before the evidence existed); the §2a
+   envelope bounds no population. The report measures against 2.97 V as this
+   record's §2b provisional reference, declares no target yield, and says
+   its limit, sample size and control are to be revisited once this record
+   is ratified; that revisit is follow-on work, not part of the ratification.
+3. **As-drawn `temp_por_top` ramp grid (row 8).** "Row 8" above says no
+   usable as-drawn result exists. Records now exist under
+   `sim/supply-ramp-top/records/`: `20261010-015905-fbd6329` (klt `0.5.0`,
+   ngspice-46, the `c6d73a35` PDK pin) and `20261220-131121-604b257d` (klt
+   `0.10.0`, ngspice-47, the `f6eeac7d` pin, the same decks resubmitted),
+   each 360 of 360 points over 8 exploratory rates × 15 PVT corners × 3
+   final supplies. Each record states it is not a spec claim, and each
+   rate's own summary lists nonphysical-node points (12–24 of 45) and a few
+   `reassert_after_release` or `no_release` transition FAILs. This record
+   reads no ramp-rate envelope out of them; the recommendation to ratify no
+   numeric envelope stands.

@@ -74,17 +74,21 @@ no T1 tier is awarded and no draft number below is a ratified target.
 The supply value follows [DR-001](spec/decision-records/DR-001-supply-flavor.md),
 which is itself still `proposed`; DR-003 is what ratifies the supply row.
 DR-001 and DR-002 remain `proposed`.
+[DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md)
+is ratified (issue #137) and records provisional, corner-only envelopes on the
+POR-threshold and POR-hysteresis rows; it releases no numeric limit, so those
+two rows and Supply-ramp coverage stay `not ratified` below.
 
 | Parameter | Target | Stretch | Status |
 |---|---|---|---|
 | Operating temperature | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Temperature error, untrimmed | [TBD-1] | [TBD-1] | not ratified |
 | Sensor output | [TBD] (draft: analog PTAT + CTAT pads) | [TBD] (draft: digital out via SAR pairing) | not ratified |
-| POR thresholds VPOR↑ / VPOR↓ | [TBD-2] (re-derive against sky130 models) | — | not ratified |
-| POR hysteresis | [TBD-3] | — | not ratified |
+| POR thresholds VPOR↑ / VPOR↓ | [TBD-2] — numeric bound not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §2a (real-bias-core, 15 corners, no mismatch Monte Carlo): VPOR↑ 2.6908–2.7130 V, VPOR↓ 2.5353–2.5567 V | — | not ratified (DR-004 §2a envelope recorded, provisional) |
+| POR hysteresis | [TBD-3] — floor and ceiling not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §3a (real-bias-core): 145.9–156.3 mV; lowest in any variant 139.7 mV | — | not ratified (DR-004 §3a envelope recorded, provisional) |
 | Supply | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Iq (block total) | [TBD-4] por-iq / [TBD-5] temp-iq / [TBD-6] iq-total | [TBD-4..6] | not ratified |
-| Supply-ramp coverage | [TBD] (draft: ramp-rate sweep in the POR testbench matrix) | — | not ratified |
+| Supply-ramp coverage | [TBD] (draft: ramp-rate sweep in the POR testbench matrix) | — | not ratified (DR-004: structural requirement only, no numeric ramp-rate envelope) |
 
 Port parity note: the targets deliberately mirror `gf180-temp-por`'s ratified
 spec where a target is device-independent. Where sky130's devices make a
