@@ -10,8 +10,19 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #861**: chore(loom): resync installed Loom to v0.20.200
+
+### 2026-12-28
+
+- **PR #860**: chore(loom): resync installed Loom to v0.20.199
+- **PR #859**: chore(loom): resync installed Loom to v0.20.196
+
 ### 2026-12-27
 
+- **PR #857**: chore(signoff): migrate item 9 to mergeable per-file attestation records; pin klt to the --records build (#399)
+- **Issue #399** (closed): Migrate item 9 to mergeable per-file attestation records
 - **PR #855**: chore(loom): resync installed Loom to v0.20.192
 - **PR #854**: refactor(sim): grade the report corner-run already validated (#850)
 - **PR #853**: refactor(pex): read each declared one-corner request once in the partial PEX replay (#851)
