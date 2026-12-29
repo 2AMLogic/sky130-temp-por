@@ -421,7 +421,7 @@ class EveryRendererGoesThroughTheHelperTest(unittest.TestCase):
 
     def renderer_sources(self) -> dict[str, str]:
         found = {name: path.read_text() for name, path in SOURCES.items()}
-        self.assertEqual(len(found), 15, "the table must name all fifteen renderers")
+        self.assertEqual(len(found), 16, "the table must name all sixteen renderers")
         return found
 
     def runner_scripts(self) -> dict[str, str]:
