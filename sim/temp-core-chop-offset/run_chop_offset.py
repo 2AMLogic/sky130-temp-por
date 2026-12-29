@@ -986,7 +986,8 @@ def main():
     r.add_argument("--resume", action="store_true")
     r.add_argument("--stage", choices=["dc", "tran", "both"], default="both")
     r.add_argument("--tran-pt", action="append", default=None, metavar="PROC,SUPPLY,TEMP",
-                   help="transient corner point (repeatable); default tt,3.30,27 and ss,3.63,-40")
+                   help="transient corner point (repeatable); default "
+                                                      + " and ".join(f"{p},{s:.2f},{c:g}" for p, s, c in TRAN_PTS_DEFAULT))
     r.add_argument("--term", action="append", choices=TERMS)
     r.add_argument("--n", type=int, default=DEFAULT_N)
     r.add_argument("--n-tran", type=int, default=N_TRAN)
