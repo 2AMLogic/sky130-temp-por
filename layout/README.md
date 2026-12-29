@@ -102,10 +102,60 @@ the T1 item-2 attestation, the manifest pins and the signoff report (see
 streams: the `downstream-check.*` files of the regenerated cells and the
 append-only `pex/` records.
 
-The pin also contains [klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185)
-(`89b2cc61a9c4`), the 5 V `hvi` marker fix that #467 tracks. No leaf was
-re-rendered for it here and `compare_mos_flavour` stays off, so the marker
-statements below still describe the committed streams.
+## Evidence regenerated with the 5 V `hvi` marker (issue #467)
+
+Every 5 V MOS in the block now carries sky130's `hvi` (75/20) thick-oxide
+marker, and every cell that holds one compares MOS flavour in LVS
+(`lvs.options.compare_mos_flavour`). The pin did not move: `ae519b7923a1`
+already contains the marker fix
+([klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185)).
+Each `mos_array` and each n-well `guard_ring` sets `voltage_flavor: "hvi"`;
+`por_output_chain`'s native `massist` keeps `nvt`.
+
+| Cell | DRC | LVS, flavour compared |
+|---|---|---|
+| `por_comparator` | clean, 0 violations (96 rules) | `match` 21/21 devices, 15/15 nets |
+| `por_output_chain` | clean, 0 violations (114 rules) | `match` 34/34, 18/18 |
+| `bias_core_mirror_amp` | clean, 0 violations (69 rules) | `match` 15/15, 13/13 |
+| `bias_core_settle_flag` | clean, 0 violations (69 rules) | `match` 11/11, 11/11 |
+| `bias_core_startup` | clean, 0 violations (69 rules) | `match` 9/9, 10/10 |
+| `temp_core` | clean, 0 violations (101 rules) | `match` 48/48, 24/24 |
+| `bias_core` | clean, 0 violations (113 rules) | `match` 51/51, 27/27 |
+| `temp_por_top` | clean, 0 violations (115 rules) | `match` 154/154, 71/71 |
+
+`nwell.enclosed.hvi.1` is among the rules checked on all eight. In
+`temp_por_top.gds` all 119 gate regions lie inside `hvi`. Changing one
+reference card's flavour in a scratch copy turns the match into a mismatch
+(tried on `temp_por_top`, `bias_core`, `temp_core` and `por_comparator`), so the
+compare does see flavour.
+
+Three things moved besides the marker:
+
+- **`temp_core`'s PMOS row is wider.** The marker narrowed the n-well gaps to
+  1.22 um against a 1.27 um rule, so each column sits 0.06 um further from its
+  neighbour than before. The top's ERC spec names two of those wells by their
+  boxes, which were re-measured.
+- **`bias_core_startup`'s `vss` and `por_comparator`'s `SNSB` have new
+  waypoints.** One leg of each was refused at this pin, and `gen-compose` joined
+  the net another way without failing. In `bias_core_startup` that path shorted
+  `PG` to `VSS` once `bias_core` was composed, with DRC clean. When a leaf is
+  re-rendered, read `nets[].legs[].routed` as well as the net's own `routed`,
+  and read the parent's LVS net count as well as its DRC verdict.
+- `por_comparator` picked up the longer `res_array` end contacts described for
+  `temp_core` above.
+
+`bias_core_passives` was left alone. It has no transistors, and re-rendering it
+at this pin moves its resistor ends away from the routes `bias_core` lands on
+them. It and the two PNP cells keep their streams. `compose-cell.py --check`
+reports "rebuild matches committed evidence" for the eight cells above.
+
+Refreshed with the redrawn streams: `erc.json` for `bias_core` and
+`temp_por_top` (both `erc_status: clean`, 0 findings),
+`bias_core/pad-island-census.json` (`ok`), the `downstream-check.*` files of the
+four re-rendered cells that have them, the comparator's `klt pex` report
+(`por_comparator/pex/klt-pex.hvi.report.json`, `model_mismatch: null`), the T1
+item-2 attestation, the manifest pins and the signoff report. The older `pex/`
+reports and records are append-only and describe the unmarked streams.
 
 ## `klt` version pin: the commit, not the semver, is authoritative (issue #51)
 
@@ -263,29 +313,10 @@ is **the first sub-block in this repo to reach a full LVS match**: none of
 the three gaps blocking the sibling cells touches a MOS device, so this group
 was free to go the whole way.
 
-It carries one disclosure of its own, which no step of the chain can see: at
-the pin that rendered this stream (`758c6e224053`, the `layout/pdk.json` pin
-of the 2026-10-27 regeneration), `klt gen` could not draw sky130's `hvi`
-(75/20) thick-oxide marker
-([klayout-tools#1912](https://github.com/2AMLogic/klayout-tools/issues/1912)),
-so these 5V `g5v0d10v5` devices are drawn in the 1.8V domain's geometry, the
-deck read no `hvi` rule, and `klt lvs` deliberately mapped both flavours onto
-one device class — so the match above is exactly as clean as it would be with
-the marker present. The tool has since caught up: at the klt `0.9.2` release
-`klt gen` draws the sky130 marker pair — `hvi` (75/20) + `lvtn` (125/44), the
-`nvt` flavour's markers — with the HV marker rules checked rather than
-skipped (measured on PR #419's `por_output_chain` re-render, head `81837fe3`),
-so this paragraph now describes the older pin's evidence, not the current
-tool. The stream still carries no `hvi` marker, and the cell is not a 5V
-sign-off until redrawn — drawing the marker on these guard-ringed 5V devices
-was blocked by
-[`klayout-tools#6025`](https://github.com/2AMLogic/klayout-tools/issues/6025)
-(closed 2026-11-18; the fix,
-[`klayout-tools#6185`](https://github.com/2AMLogic/klayout-tools/pull/6185),
-merged past the `v0.9.2` tag and is in no klt release yet — the pin bump that
-redraws this cell is tracked in
-[#467](https://github.com/2AMLogic/sky130-temp-por/issues/467)). See that
-cell's own README for what the match does and does not assert.
+Its first renders carried no `hvi` marker, which no step of the chain could see
+([klayout-tools#1912](https://github.com/2AMLogic/klayout-tools/issues/1912)).
+Since #467 the marker is drawn, its rules are checked and LVS compares the
+flavour.
 
 ## `bias_core_startup`: the startup kick chain (issue #38, part of #34)
 
@@ -306,11 +337,7 @@ second metal plane so it clears another net's own li1 detour.
 sub-block in this repo (after `bias_core_settle_flag`) to reach a full LVS
 match — none of these 9 devices are the `sky130_fd_pr__pnp_05v5_W3p40L3p40`
 device `2AMLogic/klayout-tools#1894` blocks, so this group was free to go
-the whole way, and it carries the same `hvi`-marker disclosure
-`bias_core_settle_flag` does
-([`2AMLogic/klayout-tools#1912`](https://github.com/2AMLogic/klayout-tools/issues/1912),
-closed since — this stream predates the klt `0.9.2` pin that draws the
-`hvi`+`lvtn` pair, and still carries no marker).
+the whole way. Its `hvi` marker is drawn since #467.
 An earlier draft hit a new, distinct `gen-compose` gap — promoting several
 of an earlier stage's `pins[]` ports through a bundle net at a different
 `routing.layer_role` via a `"stages"`/`blocks[].from_stage` two-pass
@@ -342,11 +369,8 @@ of the per-*leg* form in this repo.
 **`klt drc`: clean, 0 violations.** **`klt extract`: 15 devices, 13 nets.**
 **`klt lvs` against `design/netlist/bias_core.spice`'s own device cards:
 `match` — 15/15 devices, 13/13 nets, 13/13 pins, 0 mismatches.** The third
-sub-block in this repo to reach a full LVS match, and the largest; it
-carries the same `hvi`-marker disclosure the other two do
-([`2AMLogic/klayout-tools#1912`](https://github.com/2AMLogic/klayout-tools/issues/1912),
-closed since — these streams predate the klt `0.9.2` pin that draws the
-`hvi`+`lvtn` pair, and still carry no marker).
+sub-block in this repo to reach a full LVS match, and the largest. Its `hvi`
+marker is drawn since #467.
 No new tool gap was hit building it.
 
 ## Known klt gaps hit building this recipe
@@ -518,18 +542,13 @@ rules (`hvi.angle.1`/`hvi.ongrid.1`, `nwell.enclosed.hvi.1`, and their
 `lvtn` counterparts) genuinely checked rather than skipped: measured on PR
 #419's `por_output_chain` re-render (head `81837fe3`) by a layer/datatype
 scan of the committed streams and that cell's `drc.json` coverage. Finding 3
-above is the historical record of the pre-`0.9.2` pins; the bias and
-`temp_core` streams it describes still carry no marker layer. Formerly open,
-and the reason those 5V `g5v0d10v5` devices are not yet drawn with their own
-`hvi` marker: the marker covers only the device array, so a flavour-marked
-device with a well tap ring trips `nwell.enclosed.hvi.1` —
-[`klayout-tools#6025`](https://github.com/2AMLogic/klayout-tools/issues/6025),
-measured at `0.9.2` and on `main` (`0.9.3.dev239`) per PR #419's README. The
-issue closed 2026-11-18 (fix
-[`klayout-tools#6185`](https://github.com/2AMLogic/klayout-tools/pull/6185),
-merged past the `v0.9.2` tag, in no klt release yet); until the pin bump
-([#467](https://github.com/2AMLogic/sky130-temp-por/issues/467)) the streams
-still carry no marker.
+above is the historical record of the pre-`0.9.2` pins. One step was left at
+that point: the marker covered only the device array, so a marked device beside
+a well tap ring tripped `nwell.enclosed.hvi.1`
+([`klayout-tools#6025`](https://github.com/2AMLogic/klayout-tools/issues/6025)).
+[`klayout-tools#6185`](https://github.com/2AMLogic/klayout-tools/pull/6185)
+fixed it, and #467 re-rendered every 5 V cell with the marker on its devices
+and its n-well tap rings.
 
 ## `bias_core`: the full-cell assembly (issue #40, the final step of #34)
 
@@ -565,16 +584,9 @@ calls against its own `design/netlist/*.spice` subckt:
   with `mos_array`'s `voltage_flavor: "nvt"` since the klt `0.9.2` pin bump)
   and 5 MiM capacitors drawn, `klt drc` clean, `klt lvs` `match` 34/34
   devices and 18/18 nets **with no exclusion** — the reference card that
-  klayout-tools#2912 once refused is now read and compared. Disclosed limit:
-  the compare is flavour-blind (topology + `L`/`W`), because turning on
-  `compare_mos_flavour` needs the 28 5 V devices drawn with their `hvi`
-  marker, which was blocked on
-  [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-  (closed 2026-11-18; the fix,
-  [#6185](https://github.com/2AMLogic/klayout-tools/pull/6185), is past the
-  `v0.9.2` tag and in no release yet — pin bump tracked in
-  [#467](https://github.com/2AMLogic/sky130-temp-por/issues/467));
-  the leaf's README records the negative controls. Its
+  klayout-tools#2912 once refused is now read and compared. The
+  compare covers MOS flavour since #467, when the 28 5 V devices got their
+  `hvi` marker; the leaf's README records the negative controls. Its
   `lvs.expand_multiplier` option (new in `compose-cell.py`) writes the
   reference's `m=4` capacitor as four single devices, as the layout draws it.
 
@@ -601,11 +613,7 @@ verticals and met2 tracks, joined at small hand-made junction blocks
 (`jct_m1.gds`). That technique was needed because a `gen-compose` leg cannot
 change plane at a waypoint, filed as
 [klayout-tools#2930](https://github.com/2AMLogic/klayout-tools/issues/2930).
-The 5 V `hvi` marker caveat (#1912) applied at this cell's render pin
-(`758c6e224053`) too — the stream still carries no marker. The tool draws
-the `hvi` (75/20) + `lvtn` (125/44) pair since klt `0.9.2` (measured on PR
-#419's `por_output_chain` re-render), so this is a pending re-render, not a
-tool limit.
+The 5 V `hvi` marker is drawn since #467, which also widened the PMOS row.
 
 ## What's next
 

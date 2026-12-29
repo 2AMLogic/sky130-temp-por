@@ -1,0 +1,567 @@
+{
+  "run_id": "20261226-071620-8f030122",
+  "started_utc": "2026-12-26T07:16:20Z",
+  "source": {
+    "sha": "8f030122",
+    "branch": "feature/issue-811",
+    "dirty": false,
+    "sha_full": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/feature/issue-811"
+    ]
+  },
+  "head": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+  "klt_client": "klt 0.10.13.dev69+g313afe9c48c3",
+  "script": "sim/glitch-top/run_glitch_unresolved.py",
+  "issue": 811,
+  "submit_mode": "submit-only",
+  "capacity_wait_s": 600.0,
+  "save_mode": "netlist",
+  "units": [
+    {
+      "name": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+      "dir": "por_raw_cube_r1000_w0.0002_e2em05/fs_27c_3.30v",
+      "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+      "id": "fs_27c_3.30v",
+      "variant": "reltol2e-4-klu",
+      "class": "por_raw_inject",
+      "archived_sha256": "02f8d98a600d3e3e5d78cc4e75eba0f6a633d2c93e22453f1b05055bcfcdef70",
+      "deck_sha256": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845"
+    },
+    {
+      "name": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+      "dir": "por_raw_cube_r1000_w0.0002_e2em05/sf_-40c_3.30v",
+      "tag": "por_raw_cube_r1000_w0.0002_e2em05",
+      "id": "sf_-40c_3.30v",
+      "variant": "reltol2e-4-klu",
+      "class": "por_raw_inject",
+      "archived_sha256": "02f8d98a600d3e3e5d78cc4e75eba0f6a633d2c93e22453f1b05055bcfcdef70",
+      "deck_sha256": "dd5cafdfe662b2c451d5f216d4370b933257ca9b6b45c76d10f28c40a3d8b845"
+    },
+    {
+      "name": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+      "dir": "vdd_cube_v2_h2em05_s50000/ss_125c_3.30v",
+      "tag": "vdd_cube_v2_h2em05_s50000",
+      "id": "ss_125c_3.30v",
+      "variant": "reltol2e-4-klu",
+      "class": "vdd_level",
+      "archived_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
+      "deck_sha256": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0"
+    },
+    {
+      "name": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+      "dir": "vdd_cube_v2_h2em05_s50000/tt_27c_3.30v",
+      "tag": "vdd_cube_v2_h2em05_s50000",
+      "id": "tt_27c_3.30v",
+      "variant": "reltol2e-4-klu",
+      "class": "vdd_level",
+      "archived_sha256": "30da339cad8256b65a4736086c51d0835127f5b75c13edfc45f88f05cb6b87c4",
+      "deck_sha256": "46f52f12b050d404e1d058eda2a4f4d77a9c5ee4adfa4af6bf6ac029fe3582c0"
+    },
+    {
+      "name": "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu",
+      "dir": "vdd_slew_v1.2_h0.0002_s200000/tt_27c_3.30v",
+      "tag": "vdd_slew_v1.2_h0.0002_s200000",
+      "id": "tt_27c_3.30v",
+      "variant": "reltol2e-4-klu",
+      "class": "vdd_level",
+      "archived_sha256": "5adb24991d3b4ec8aa954d751d711dc0eaa9a56b7c0ceb4059b12aabce642428",
+      "deck_sha256": "5e2e91d427f6525eef8922473770f162d4394a92efa438a41e3bae3a20a901f5"
+    },
+    {
+      "name": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+      "dir": "por_raw_cube_r1000_w2em05_e2em05/sf_-40c_3.63v",
+      "tag": "por_raw_cube_r1000_w2em05_e2em05",
+      "id": "sf_-40c_3.63v",
+      "variant": "reltol2e-4-klu",
+      "class": "por_raw_inject",
+      "archived_sha256": "f5256650f574f7807fb259fdbf792091ad3f6019243ff97bc6fcd80b2ec7f947",
+      "deck_sha256": "dabbd8105d6c549e06d3ff63856f2c3e51cf671b616461a6bdc3b396a35eec5c"
+    },
+    {
+      "name": "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu",
+      "dir": "vdd_cube_v2_h0.0002_s50000/sf_-40c_2.97v",
+      "tag": "vdd_cube_v2_h0.0002_s50000",
+      "id": "sf_-40c_2.97v",
+      "variant": "reltol2e-4-klu",
+      "class": "vdd_level",
+      "archived_sha256": "e03ea88e1194d19ee5c3f28daf1c4c2c416558b7f7dd96f15593f751a03e326e",
+      "deck_sha256": "417fe29eb3d6551a77c216e116944964204fbf98e33afdd841208b065e3a186c"
+    }
+  ],
+  "submits": [
+    {
+      "at_utc": "2026-12-26T07:16:22Z",
+      "stage": "pilot",
+      "retry": [],
+      "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+        "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 64 vCPU held by 2 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 288 vCPU held by 9 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -288 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -256 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_slew_v1.2_h0.0002_s200000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-06246a02b2a2"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T07:40:11Z",
+      "stage": "pilot",
+      "retry": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "8f0301227e4100bbb3111c874cc44296fb4e475a",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 32 vCPU held by 1 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__sf_-40c_3.30v__reltol2e-4-klu",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-bbd86d5c81e7"
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 192 vCPU held by 6 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T08:03:42Z",
+      "stage": "pilot",
+      "retry": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -176 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 416 vCPU held by 13 other launch(es) with unconfirmed admission, counted here (2am#10327) + 480 vCPU held by 15 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -400 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T08:25:01Z",
+      "stage": "pilot",
+      "retry": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 320 vCPU held by 10 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -336 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T08:36:07Z",
+      "stage": "pilot",
+      "retry": [
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__ss_125c_3.30v__reltol2e-4-klu",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-a9690875bb8c"
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -128 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T08:47:17Z",
+      "stage": "pilot",
+      "retry": [
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 256 vCPU held by 8 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -272 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 224 vCPU held by 7 other launch(es) with unconfirmed admission, counted here (2am#10327) + 32 vCPU held by 1 other waiting launch(es), not counted here (2am#10172) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -240 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T08:59:12Z",
+      "stage": "pilot",
+      "retry": [
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu"
+      ],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+        "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w0.0002_e2em05__fs_27c_3.30v__reltol2e-4-klu",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c2d6951526c4"
+        },
+        {
+          "unit": "vdd_cube_v2_h2em05_s50000__tt_27c_3.30v__reltol2e-4-klu",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e6db1e1042e0"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T09:07:11Z",
+      "stage": "rest",
+      "retry": [],
+      "source_sha": "f96d5126d01cfd308bcbc90865bb7d40ebfa901d",
+      "units": [
+        "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+        "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "unit": "vdd_cube_v2_h0.0002_s50000__sf_-40c_2.97v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 5 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-26T09:20:42Z",
+      "stage": "rest",
+      "retry": [
+        "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+      ],
+      "source_sha": "cb4c9948b8fbf02dda384aeb4a72dc5eb7b1fbb9",
+      "units": [
+        "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu"
+      ],
+      "results": [
+        {
+          "unit": "por_raw_cube_r1000_w2em05_e2em05__sf_-40c_3.63v__reltol2e-4-klu",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -144 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        }
+      ]
+    }
+  ],
+  "gate": {
+    "por_raw": {
+      "proceed": true,
+      "pilot": "por_raw_cube_r1000_w0.0002_e2em05 fs_27c_3.30v",
+      "outcome": "PASS"
+    },
+    "slew": {
+      "proceed": false,
+      "pilot": "vdd_slew_v1.2_h0.0002_s200000 tt_27c_3.30v",
+      "outcome": "NONPHYSICAL"
+    },
+    "cube": {
+      "proceed": true,
+      "pilot": "vdd_cube_v2_h2em05_s50000 ss_125c_3.30v",
+      "outcome": "PASS"
+    }
+  }
+}

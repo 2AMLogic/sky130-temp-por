@@ -1,0 +1,2191 @@
+{
+  "samples": "samples.json",
+  "limits": null,
+  "source": {
+    "kind": "sample-set",
+    "netlist": null,
+    "monte_carlo": null,
+    "provenance": {
+      "seed": 20270101,
+      "rng": "ngspice-47",
+      "draws_per_population": 1000,
+      "common_random_numbers": false,
+      "corner_matrix": [
+        "tt/-40C",
+        "tt/27C",
+        "tt/125C",
+        "ss/-40C",
+        "ss/27C",
+        "ss/125C",
+        "ff/-40C",
+        "ff/27C",
+        "ff/125C",
+        "sf/-40C",
+        "sf/27C",
+        "sf/125C",
+        "fs/-40C",
+        "fs/27C",
+        "fs/125C"
+      ],
+      "request_seeds": {
+        "tt/-40C": 20270102,
+        "tt/27C": 20270103,
+        "tt/125C": 20270104,
+        "ss/-40C": 20270105,
+        "ss/27C": 20270106,
+        "ss/125C": 20270107,
+        "ff/-40C": 20270108,
+        "ff/27C": 20270109,
+        "ff/125C": 20270110,
+        "sf/-40C": 20270111,
+        "sf/27C": 20270112,
+        "sf/125C": 20270113,
+        "fs/-40C": 20270114,
+        "fs/27C": 20270115,
+        "fs/125C": 20270116
+      },
+      "vary": "mismatch",
+      "rate_v_per_s": 100.0,
+      "variant": "real-bias-core",
+      "record": "sim/por-comparator-thresholds/records/20261221-225231-999676dc-real-bias-core-mismatch-mc.json",
+      "plan": "sim/por-comparator-thresholds/plans/20261221-issue-749-yield-campaign.md",
+      "quantity": "VPOR-up: VDD at which POR_RAW rises on the constant-rate VDD up-sweep (V)",
+      "limit_source": "spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md section 2b (proposed, not ratified): one-sided reference VPOR-up below the DR-001 2.97 V low rail",
+      "predecessor": {
+        "record": "sim/por-comparator-thresholds/records/20261123-210355-a21a8ca0-real-bias-core-mismatch-mc.json",
+        "report": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+        "planning_estimates": "its sample_size.required_n per corner, used as the planning estimate"
+      },
+      "design": {
+        "run_git": {
+          "branch": "feature/issue-749",
+          "dirty": false,
+          "sha": "f8c58301"
+        },
+        "record_git": {
+          "branch": "feature/issue-749",
+          "dirty": false,
+          "sha": "999676dc"
+        }
+      },
+      "pdk": {
+        "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "fleet_pdk_jobs": 30,
+        "fleet_pdk_reporting": 30,
+        "fleet_matches_pin": "match"
+      },
+      "draw_accounting": {
+        "nominal": {
+          "tt/-40C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "tt/27C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "tt/125C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ss/-40C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ss/27C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ss/125C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ff/-40C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ff/27C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ff/125C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "sf/-40C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "sf/27C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "sf/125C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "fs/-40C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "fs/27C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "fs/125C": {
+            "requested": 1000,
+            "returned": 1000,
+            "measured": 1000,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          }
+        },
+        "control": {
+          "tt/-40C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 197,
+            "failed_release": 1,
+            "excluded_other": 2,
+            "missing": 0
+          },
+          "tt/27C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 197,
+            "failed_release": 2,
+            "excluded_other": 1,
+            "missing": 0
+          },
+          "tt/125C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 199,
+            "failed_release": 1,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ss/-40C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 194,
+            "failed_release": 1,
+            "excluded_other": 5,
+            "missing": 0
+          },
+          "ss/27C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 196,
+            "failed_release": 3,
+            "excluded_other": 1,
+            "missing": 0
+          },
+          "ss/125C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 199,
+            "failed_release": 1,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ff/-40C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 191,
+            "failed_release": 3,
+            "excluded_other": 6,
+            "missing": 0
+          },
+          "ff/27C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 199,
+            "failed_release": 1,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "ff/125C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 200,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "sf/-40C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 194,
+            "failed_release": 1,
+            "excluded_other": 5,
+            "missing": 0
+          },
+          "sf/27C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 200,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "sf/125C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 198,
+            "failed_release": 2,
+            "excluded_other": 0,
+            "missing": 0
+          },
+          "fs/-40C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 196,
+            "failed_release": 0,
+            "excluded_other": 4,
+            "missing": 0
+          },
+          "fs/27C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 198,
+            "failed_release": 1,
+            "excluded_other": 1,
+            "missing": 0
+          },
+          "fs/125C": {
+            "requested": 200,
+            "returned": 200,
+            "measured": 200,
+            "failed_release": 0,
+            "excluded_other": 0,
+            "missing": 0
+          }
+        }
+      },
+      "corners_without_draws": [],
+      "control": {
+        "mismatch_scale": 2.5,
+        "seed": 20271101,
+        "n_per_population": 200,
+        "request_seeds": {
+          "tt/-40C": 20271102,
+          "tt/27C": 20271103,
+          "tt/125C": 20271104,
+          "ss/-40C": 20271105,
+          "ss/27C": 20271106,
+          "ss/125C": 20271107,
+          "ff/-40C": 20271108,
+          "ff/27C": 20271109,
+          "ff/125C": 20271110,
+          "sf/-40C": 20271111,
+          "sf/27C": 20271112,
+          "sf/125C": 20271113,
+          "fs/-40C": 20271114,
+          "fs/27C": 20271115,
+          "fs/125C": 20271116
+        },
+        "vary": "mismatch",
+        "independent_seed": true,
+        "expected_direction": "lower yield against the same 2.97 V reference: a wider VPOR-up spread puts more draws over the reference and more realisations fail to release at all",
+        "corners_without_draws": [],
+        "runner_pdk": [
+          "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+        ]
+      }
+    },
+    "sample_count": 15000,
+    "native": {
+      "module": "klt_yield_native",
+      "version": "0.1.0"
+    }
+  },
+  "schema_version": 1,
+  "confidence": 0.95,
+  "target_ci_halfwidth": 0.01,
+  "min_samples": 2,
+  "status": "reported",
+  "measurement_count": 15,
+  "measurements": [
+    {
+      "name": "vup_tt_n40C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "tt_mm/3.630V/-40C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7055214901212166,
+        "stddev": 0.11839774238704288,
+        "min": 2.2907062316182616,
+        "max": 3.10436528416067,
+        "median": 2.7033835459186606,
+        "skewness": 0.07233251405477807,
+        "excess_kurtosis": 0.08758460896302989,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.2660265439664737,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.984,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.974146750918627,
+            "high": 0.9908276807307779
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9872523361577838,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9834387712189352,
+            "high": 0.9910659010966325
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7446045973134687,
+        "cpk_confidence_interval": {
+          "low": 0.7059676164671441,
+          "high": 0.7832415781597933
+        },
+        "sigma_to_spec": 2.233813791940406,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1179028494014323,
+          "high": 2.34972473447938
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.008340464906075429,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 605,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 197,
+        "errored": 0,
+        "failed_unmeasurable": 3,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.78,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.71613875268649,
+              "high": 0.8353639386882172
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.7969210565255412,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.751164642072731,
+              "high": 0.8426774709783514
+            },
+            "n": 197
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.984,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_tt_27C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "tt_mm/3.630V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7099535073115,
+        "stddev": 0.11925432875947926,
+        "min": 2.355721044779336,
+        "max": 3.0403357796484944,
+        "median": 2.706619458562715,
+        "skewness": 0.09095380232643306,
+        "excess_kurtosis": -0.1966993826108876,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3710114633098908,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.98,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9692799673173909,
+            "high": 0.9877417320275934
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.98539364867614,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9811775159662869,
+            "high": 0.9896097813859931
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7268680737311173,
+        "cpk_confidence_interval": {
+          "low": 0.6888860074555188,
+          "high": 0.7648501400067158
+        },
+        "sigma_to_spec": 2.180604221193352,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.066658022366556,
+          "high": 2.2945504200201476
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009230882355101278,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 753,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 197,
+        "errored": 0,
+        "failed_unmeasurable": 3,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.79,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7269312953861995,
+              "high": 0.8442602432758735
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8235303748548461,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7802349238913971,
+              "high": 0.8668258258182951
+            },
+            "n": 197
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.98,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_tt_125C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "tt_mm/3.630V/125C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.705380238341466,
+        "stddev": 0.12041804401947583,
+        "min": 2.350358245609076,
+        "max": 3.1041573534216256,
+        "median": 2.7042859180231713,
+        "skewness": 0.06689344591294843,
+        "excess_kurtosis": -0.09296532513491185,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.18256560631568908,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.987,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9778721963632211,
+            "high": 0.9930603824971487
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9860079505394953,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9819227910001788,
+            "high": 0.9900931100788118
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7325030724236419,
+        "cpk_confidence_interval": {
+          "low": 0.6943134351828318,
+          "high": 0.7706927096644519
+        },
+        "sigma_to_spec": 2.197509217270926,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0829403055484956,
+          "high": 2.3120781289933556
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.007594093066963792,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 493,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 199,
+        "errored": 0,
+        "failed_unmeasurable": 1,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.795,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7323460792147125,
+              "high": 0.8486894280044825
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8235065263289882,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7804267938718534,
+              "high": 0.866586258786123
+            },
+            "n": 199
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.987,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ss_n40C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ss_mm/3.630V/-40C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.702609485532686,
+        "stddev": 0.12193539454142523,
+        "min": 2.3647174842064342,
+        "max": 3.0764304419536477,
+        "median": 2.704370031253771,
+        "skewness": 0.13324904790608827,
+        "excess_kurtosis": -0.04527788064246252,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.49693653101036955,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.98,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9692799673173909,
+            "high": 0.9877417320275934
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9858422312126989,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9817215443825089,
+            "high": 0.9899629180428888
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.730962259353042,
+        "cpk_confidence_interval": {
+          "low": 0.6928294263416251,
+          "high": 0.7690950923644589
+        },
+        "sigma_to_spec": 2.192886778059126,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0784882790248753,
+          "high": 2.307285277093377
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009230882355101278,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 753,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 194,
+        "errored": 0,
+        "failed_unmeasurable": 6,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.78,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.71613875268649,
+              "high": 0.8353639386882172
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8091059338971771,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7640780998341992,
+              "high": 0.854133767960155
+            },
+            "n": 194
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.98,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ss_27C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ss_mm/3.630V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.713228647073576,
+        "stddev": 0.12196473619815017,
+        "min": 2.366315577847271,
+        "max": 3.110138202850095,
+        "median": 2.7063700246782707,
+        "skewness": 0.22680895227463196,
+        "excess_kurtosis": 0.06875143003292106,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.9734067161854675,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "rejected"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.978,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9668803354850122,
+            "high": 0.9861625858279253
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9823670400987508,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.977532299882966,
+            "high": 0.9872017803145355
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7017639167145829,
+        "cpk_confidence_interval": {
+          "low": 0.6647006976432145,
+          "high": 0.7388271357859514
+        },
+        "sigma_to_spec": 2.1052917501437487,
+        "sigma_to_spec_confidence_interval": {
+          "low": 1.9941020929296434,
+          "high": 2.216481407357854
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009641125171456544,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 827,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 196,
+        "errored": 0,
+        "failed_unmeasurable": 4,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.75,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.6840371666701281,
+              "high": 0.8083928303774162
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.7872631934214073,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7405975643152,
+              "high": 0.8339288225276146
+            },
+            "n": 196
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.978,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [
+        "measurement 'vup_ss_27C': the sample set is not consistent with a normal distribution (Anderson-Darling A2* = 0.9734 > 0.787); treat the parametric yield estimate and Cpk as indicative only and prefer the empirical estimate"
+      ],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ss_125C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ss_mm/3.630V/125C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7081006925208757,
+        "stddev": 0.12267623093752762,
+        "min": 2.286674299873858,
+        "max": 3.098321401184532,
+        "median": 2.7092644790015163,
+        "skewness": -0.007260123339556333,
+        "excess_kurtosis": 0.2455567807353063,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.5881701325116707,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.976,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9644993614686406,
+            "high": 0.984563616766492
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9836146850728545,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9790298590052415,
+            "high": 0.9881995111404676
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7116274154539783,
+        "cpk_confidence_interval": {
+          "low": 0.6742043494538862,
+          "high": 0.7490504814540705
+        },
+        "sigma_to_spec": 2.134882246361935,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0226130483616584,
+          "high": 2.2471514443622116
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.010032127648925693,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 900,
+        "required_n_for_target": null,
+        "verdict": "insufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 199,
+        "errored": 0,
+        "failed_unmeasurable": 1,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.785,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7215289561159406,
+              "high": 0.839818304667665
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.7941578648389594,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.748401722819165,
+              "high": 0.839914006858754
+            },
+            "n": 199
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.976,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [
+        "measurement 'vup_ss_125C': N = 1000 resolves the yield only to +/-0.0100 at 95% confidence; 900 samples are needed for the requested +/-0.01"
+      ],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ff_n40C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ff_mm/3.630V/-40C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.698870020943732,
+        "stddev": 0.1197582997577668,
+        "min": 2.339172196142557,
+        "max": 3.1143700231873424,
+        "median": 2.6979980407416253,
+        "skewness": 0.12571108100374584,
+        "excess_kurtosis": -0.029461021285190014,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.4289195068845927,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.99,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9816867569448882,
+            "high": 0.9951944893089504
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.988212220609625,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9846143469906041,
+            "high": 0.9918100942286459
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.754658840917299,
+        "cpk_confidence_interval": {
+          "low": 0.7156486080433039,
+          "high": 0.793669073791294
+        },
+        "sigma_to_spec": 2.263976522751897,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1469458241299115,
+          "high": 2.381007221373882
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.00675386618203111,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 381,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 191,
+        "errored": 0,
+        "failed_unmeasurable": 9,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.73,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.6628474093126686,
+              "high": 0.7901966625338577
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8085802512875735,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7631513218830192,
+              "high": 0.8540091806921278
+            },
+            "n": 191
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.99,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ff_27C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ff_mm/3.630V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7024903228538806,
+        "stddev": 0.12495846301944873,
+        "min": 2.304367811101879,
+        "max": 3.151815150581056,
+        "median": 2.7025801833629504,
+        "skewness": 0.0976891119064445,
+        "excess_kurtosis": -0.06356372053987869,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.25051456198841293,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.977,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9656876623871449,
+            "high": 0.9853654176748232
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9838544629094257,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9793184573227993,
+            "high": 0.988390468496052
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7135962641294759,
+        "cpk_confidence_interval": {
+          "low": 0.6761011854364836,
+          "high": 0.7510913428224681
+        },
+        "sigma_to_spec": 2.1407887923884275,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0283035563094507,
+          "high": 2.2532740284674047
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009838877643839172,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 864,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 199,
+        "errored": 0,
+        "failed_unmeasurable": 1,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.775,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7107603940312328,
+              "high": 0.8308974528701767
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.793803851899527,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7480185164202852,
+              "high": 0.8395891873787688
+            },
+            "n": 199
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.977,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_ff_125C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "ff_mm/3.630V/125C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.697559605019205,
+        "stddev": 0.12290232520411884,
+        "min": 2.264361101101108,
+        "max": 3.069909691066286,
+        "median": 2.7023028889001632,
+        "skewness": -0.05146674140296244,
+        "excess_kurtosis": -0.019816744224060212,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.23172913996946617,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.986,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9766218439896861,
+            "high": 0.9923254984349794
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9866789824900977,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9827391999043671,
+            "high": 0.9906187650758282
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7389076231289639,
+        "cpk_confidence_interval": {
+          "low": 0.7004815000386322,
+          "high": 0.7773337462192955
+        },
+        "sigma_to_spec": 2.2167228693868917,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1014445001158966,
+          "high": 2.3320012386578863
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.007851827222646657,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 531,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 200,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.805,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.743214312473438,
+              "high": 0.8575081252209418
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8155096285249663,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.771757581880231,
+              "high": 0.8592616751697016
+            },
+            "n": 200
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.986,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_sf_n40C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "sf_mm/3.630V/-40C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.6971393502009575,
+        "stddev": 0.12083367993057098,
+        "min": 2.325883451408316,
+        "max": 3.060370074042993,
+        "median": 2.6923650688831824,
+        "skewness": 0.12471276231322101,
+        "excess_kurtosis": 0.10706682362986619,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.704549463061333,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.985,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.975380299902959,
+            "high": 0.9915809502499653
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9880318648200132,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9843930295153841,
+            "high": 0.9916707001246422
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7527168748421352,
+        "cpk_confidence_interval": {
+          "low": 0.7137788453289575,
+          "high": 0.7916549043553129
+        },
+        "sigma_to_spec": 2.258150624526406,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1413365359868726,
+          "high": 2.374964713065939
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.00810032517350312,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 568,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 194,
+        "errored": 0,
+        "failed_unmeasurable": 6,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.8,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7377736354103972,
+              "high": 0.8531055117842432
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8239702018119217,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7803861003876253,
+              "high": 0.8675543032362181
+            },
+            "n": 194
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.985,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_sf_27C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "sf_mm/3.630V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.703788931652027,
+        "stddev": 0.11996322909628741,
+        "min": 2.3525287661456336,
+        "max": 3.1542827269646505,
+        "median": 2.7043498668187587,
+        "skewness": 0.054765985592827304,
+        "excess_kurtosis": 0.13861093668716817,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3967636178326478,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.98,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9692799673173909,
+            "high": 0.9877417320275934
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9867602279653447,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9828382162770304,
+            "high": 0.990682239653659
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7397018524020704,
+        "cpk_confidence_interval": {
+          "low": 0.7012463610948528,
+          "high": 0.778157343709288
+        },
+        "sigma_to_spec": 2.2191055572062113,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.1037390832845584,
+          "high": 2.334472031127864
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009230882355101278,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 753,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 200,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.86,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.8040547388803831,
+              "high": 0.9049124826409818
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8635490975526126,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.8251949360308323,
+              "high": 0.9019032590743928
+            },
+            "n": 200
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.98,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_sf_125C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "sf_mm/3.630V/125C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.700111918327313,
+        "stddev": 0.12326655424829111,
+        "min": 2.329864366881443,
+        "max": 3.0922112793288807,
+        "median": 2.6985670784136775,
+        "skewness": 0.025230421252256302,
+        "excess_kurtosis": -0.18369779512294926,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.28427271343635774,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.988,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9791323204089635,
+            "high": 0.9937844744404045
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9857185512535188,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9815714441899054,
+            "high": 0.9898656583171322
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7298224115982614,
+        "cpk_confidence_interval": {
+          "low": 0.6917315780668618,
+          "high": 0.7679132451296611
+        },
+        "sigma_to_spec": 2.189467234794784,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0751947342005854,
+          "high": 2.3037397353889832
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.007326077015720522,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 456,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 198,
+        "errored": 0,
+        "failed_unmeasurable": 2,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.735,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.6681299077913789,
+              "high": 0.7947609086140786
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.762755019145931,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.714537344973545,
+              "high": 0.810972693318317
+            },
+            "n": 198
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.988,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_fs_n40C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "fs_mm/3.630V/-40C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.709136403371862,
+        "stddev": 0.12102908799463764,
+        "min": 2.3543699763106183,
+        "max": 3.1282578577839883,
+        "median": 2.7065301399804538,
+        "skewness": 0.12541070189305287,
+        "excess_kurtosis": -0.10295643555646183,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3388563333789791,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.98,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9692799673173909,
+            "high": 0.9877417320275934
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9844339194017134,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9800169952339725,
+            "high": 0.9888508435694544
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7184597822734315,
+        "cpk_confidence_interval": {
+          "low": 0.6807865574042553,
+          "high": 0.7561330071426078
+        },
+        "sigma_to_spec": 2.1553793468202946,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.0423596722127657,
+          "high": 2.2683990214278236
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009230882355101278,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 753,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 196,
+        "errored": 0,
+        "failed_unmeasurable": 4,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.815,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.754136537551318,
+              "high": 0.8662713398202397
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.8034323033330895,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7581231474900663,
+              "high": 0.8487414591761127
+            },
+            "n": 196
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.98,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_fs_27C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "fs_mm/3.630V/27C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7167633997684857,
+        "stddev": 0.12131667758599238,
+        "min": 2.3201191337946523,
+        "max": 3.182369262055516,
+        "median": 2.7123699115058177,
+        "skewness": 0.16282397253540423,
+        "excess_kurtosis": 0.03527359271274877,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.3665528515242826,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.981,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9704875983749026,
+            "high": 0.9885229630068983
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9815740663377772,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9765839118489616,
+            "high": 0.9865642208265928
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.6958004600590713,
+        "cpk_confidence_interval": {
+          "low": 0.6589540461113312,
+          "high": 0.7326468740068113
+        },
+        "sigma_to_spec": 2.087401380177214,
+        "sigma_to_spec_confidence_interval": {
+          "low": 1.9768621383339937,
+          "high": 2.197940622020434
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.009017682315997866,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 717,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 198,
+        "errored": 0,
+        "failed_unmeasurable": 2,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.76,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.6946937143528578,
+              "high": 0.8174280961075295
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.781761354449086,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7349048429579117,
+              "high": 0.8286178659402603
+            },
+            "n": 198
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.981,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    },
+    {
+      "name": "vup_fs_125C",
+      "unit": "V",
+      "n": 1000,
+      "errored": 0,
+      "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
+      "limits": {
+        "max": 2.97
+      },
+      "source_corners": [
+        "fs_mm/3.630V/125C"
+      ],
+      "distribution": {
+        "model": "normal",
+        "mean": 2.7092433482792133,
+        "stddev": 0.11864900782209829,
+        "min": 2.3264780358994925,
+        "max": 3.070330391796456,
+        "median": 2.708196523004192,
+        "skewness": 0.060602283857708966,
+        "excess_kurtosis": 0.2300299349216135,
+        "normality": {
+          "test": "anderson-darling",
+          "statistic": 0.5849500597770904,
+          "critical_value": 0.787,
+          "significance": 0.05,
+          "verdict": "consistent"
+        }
+      },
+      "yield": {
+        "empirical": {
+          "method": "clopper-pearson",
+          "estimate": 0.983,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9729205031351476,
+            "high": 0.9900664874072833
+          },
+          "n": 1000
+        },
+        "normal": {
+          "method": "normal-delta",
+          "estimate": 0.9860152732504874,
+          "confidence": 0.95,
+          "confidence_interval": {
+            "low": 0.9819316869430823,
+            "high": 0.9900988595578926
+          },
+          "n": 1000
+        },
+        "variance_reduced": null
+      },
+      "capability": {
+        "cp": null,
+        "cpk": 0.7325715191588849,
+        "cpk_confidence_interval": {
+          "low": 0.6943793577208109,
+          "high": 0.7707636805969588
+        },
+        "sigma_to_spec": 2.1977145574766546,
+        "sigma_to_spec_confidence_interval": {
+          "low": 2.083138073162433,
+          "high": 2.312291041790876
+        },
+        "limiting_side": "upper"
+      },
+      "sample_size": {
+        "n": 1000,
+        "observed_ci_halfwidth": 0.00857299213606788,
+        "target_ci_halfwidth": 0.01,
+        "required_n": 642,
+        "required_n_for_target": null,
+        "verdict": "sufficient",
+        "method": "normal-approximation",
+        "variance_reduced": null
+      },
+      "negative_control": {
+        "description": "known-bad comparator (issue #749): the same real-bias-core testbench, stimulus, corner and extraction path with monte_carlo.mismatch_scale 2.5 x nominal local-mismatch sigma, base seed 20271101 (expected: lower yield against the same limit)",
+        "n": 200,
+        "errored": 0,
+        "failed_unmeasurable": 0,
+        "censored": 0,
+        "yield": {
+          "empirical": {
+            "method": "clopper-pearson",
+            "estimate": 0.8,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7377736354103972,
+              "high": 0.8531055117842432
+            },
+            "n": 200
+          },
+          "normal": {
+            "method": "normal-delta",
+            "estimate": 0.7893873745209595,
+            "confidence": 0.95,
+            "confidence_interval": {
+              "low": 0.7433590515686482,
+              "high": 0.8354156974732708
+            },
+            "n": 200
+          },
+          "variance_reduced": null
+        },
+        "nominal_empirical_estimate": 0.983,
+        "degradation_detected": true,
+        "verdict": "detected"
+      },
+      "analytic_cross_check": null,
+      "sampling": {
+        "strategy": "plain_random",
+        "replicates": null,
+        "effective_sample_size": null
+      },
+      "status": "reported",
+      "warnings": [],
+      "spec_row": "por-thresholds"
+    }
+  ],
+  "warnings": [
+    "no measurement declared a target_yield, so no yield claim was checked -- the estimates below are reported, never failed"
+  ]
+}

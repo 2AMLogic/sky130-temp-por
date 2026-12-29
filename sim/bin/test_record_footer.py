@@ -71,6 +71,7 @@ import run_chop_offset as rco  # noqa: E402
 import run_early_assert as rea  # noqa: E402
 import run_glitch_campaign as rg  # noqa: E402
 import run_glitch_solver as rgs  # noqa: E402
+import run_glitch_unresolved as rgu  # noqa: E402
 import run_iq_campaign as riq  # noqa: E402
 import run_iq_sensitivity as ris  # noqa: E402
 import run_op_branch as rob  # noqa: E402
@@ -96,6 +97,7 @@ RENDERERS = {
     "sim/temp-core-chop-offset/run_chop_offset.py": rco.render_md,
     "sim/glitch-top/run_glitch_campaign.py": rg.render_md,
     "sim/glitch-top/run_glitch_solver.py": rgs.render_md,
+    "sim/glitch-top/run_glitch_unresolved.py": rgu.render_md,
     "sim/iq-top/run_iq_campaign.py": riq.render_md,
     "sim/iq-top/run_iq_sensitivity.py": ris.render_md,
     "sim/pnp-mismatch/run_pnp_mismatch.py": rpnp.render_record,

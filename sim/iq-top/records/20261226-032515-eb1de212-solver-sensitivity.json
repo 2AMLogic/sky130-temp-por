@@ -1,0 +1,2758 @@
+{
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "claim": "Test whether the initial operating point explains the 18 E12c Gear failures that already violate node bounds at zero supply. DR-006 TBD-6 remains open.",
+ "control_record": {
+  "artifact_manifest": "manifests/artifacts/iq-top-20261204-085238-5366e271-solver-sensitivity.manifest.json",
+  "record_path": "sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.json",
+  "source_variant": "baseline",
+  "trace_sha256": "06761c9ea9d90d4011cdefd87beedbb944a5747f2ce4653b3c0c92aceb984264"
+ },
+ "control_trace_error": null,
+ "dut_source": {
+  "kind": "working-tree",
+  "path": "design/netlist/temp_por_top.spice",
+  "sha256": "24adbcf0a0e9907ee159e6d148dcaad5c2c44120d3ab30258799e190020a5c36"
+ },
+ "fleet_note": "fresh jobs {'physical-start': {'tt': 'klt-sim-926e9e6af9e2', 'ss': 'klt-sim-1b1533d4fc9c', 'ff': 'klt-sim-9e1ff75d9e92', 'sf': 'klt-sim-990561e10c46', 'fs': 'klt-sim-e238ec27591d'}}; runner klt 0.10.0; fleet ngspice ngspice-47; client klt 0.10.11.dev1015+g2b2b58a2ad81; capacity_wait_s=600.0; batch.runner_version_check=warn",
+ "fleet_pdk_note": "The fleet runners that executed the grid reported PDK `open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7` (verdict: matches sim/pdk.json pin); the verdict is recorded as `pdk.fleet_matches_pin`. That comparison is of commits only, so an equal open_pdks commit is not proof that the runner's model library is byte-identical to this host's -- it identifies the open_pdks build, not a hash of the `sky130.lib.spice` the runner loaded, and the only model-library hash a klt report carries (`environment.models_lib_sha256`) is client-scope (`models_lib_sha256_scope: \"client\"`), taken on the submitting host, so it is not fleet-side evidence about the runner's library; the host pin is f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7.",
+ "fresh_maximum": null,
+ "fresh_variants": [
+  "physical-start"
+ ],
+ "git": {
+  "branch": "feature/issue-619",
+  "dirty": false,
+  "sha": "eb1de212"
+ },
+ "initial_conditions": ".ic v(ptat)=0 v(xdut.xtemp.nb)=0 v(xdut.xtemp.nc)=0 v(xdut.xtemp.ptat_trim)=0 v(xdut.xtemp.xr1.t1)=0 v(xdut.xtemp.xr1.t2)=0 v(xdut.xtemp.xr2.t1)=0 v(xdut.xtemp.xr2.t2)=0 v(xdut.xtemp.xr2trim.t1)=0",
+ "input_errors": {},
+ "kind": "physical-start diagnostic (issue #619)",
+ "links": {
+  "artifact_manifest": "manifests/artifacts/iq-top-20261226-032515-eb1de212-solver-sensitivity.manifest.json",
+  "artifact_summary": "manifests/artifacts/iq-top-20261226-032515-eb1de212-solver-sensitivity.summary.md",
+  "control_record": "sim/iq-top/records/20261204-085238-5366e271-solver-sensitivity.md",
+  "driver": "sim/iq-top/run_iq_sensitivity.py",
+  "json": "sim/iq-top/records/20261226-032515-eb1de212-solver-sensitivity.json",
+  "manifest": "sim/iq-top/netlist-snapshots/20261226-032515-eb1de212-solver-sensitivity/experiment.json",
+  "netlist_snapshots": "sim/iq-top/netlist-snapshots/20261226-032515-eb1de212-solver-sensitivity/",
+  "original_record": "sim/iq-top/records/20261009-191705-df85523.md",
+  "record": "sim/iq-top/records/20261226-032515-eb1de212-solver-sensitivity.md"
+ },
+ "outcomes": {
+  "physical-start-nonphysical-landing": [
+   "tt_27c_3.30v",
+   "ss_27c_3.30v",
+   "ss_27c_3.63v",
+   "ff_-40c_2.97v",
+   "ff_-40c_3.30v",
+   "ff_-40c_3.63v"
+  ],
+  "recovered": [
+   "tt_27c_3.63v"
+  ],
+  "recovered-after-excursion": [
+   "tt_27c_2.97v",
+   "ss_27c_2.97v",
+   "ff_27c_2.97v",
+   "ff_27c_3.30v",
+   "ff_27c_3.63v",
+   "sf_27c_2.97v",
+   "sf_27c_3.30v",
+   "sf_27c_3.63v",
+   "fs_27c_2.97v",
+   "fs_27c_3.30v",
+   "fs_27c_3.63v"
+  ]
+ },
+ "pairs": {
+  "ff_-40c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 2.580065222816845e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "25542ac020b9633b829754c75eda32519745757d23e16372ccad49edcb9eff17",
+     "first_sample_supply_current_a": 2.097468147760416e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.130074399995
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.6756411021258497,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 8.940099046995241e-06,
+    "i_total_a": -0.0015317202323575645,
+    "id": "ff_-40c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(ptat)",
+      "time_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": 0.00153172,
+     "resetn_trail": 2.67564,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 1.5169713077314031e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(ptat) in [-2.097, -2.097] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.n2) in [-1.023, -1.023] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.nz) in [1.818e+08, 2.218e+08] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.pg) in [4.189, 4.189] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.ptat_trim) in [-7120, -7120] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.xr2.t1) in [-2.435, -2.435] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.xr2.t2) in [-7119, -7119] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.xr2trim.t1) in [-7120, -7120] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.xrz.t1) in [1.818e+08, 2.218e+08] V outside [-0.30, 3.47]",
+     "v(xdut.xtemp.xrz.t2) in [-1.243, -1.243] V outside [-0.30, 3.47]",
+     "settled total supply current -0.001532 A <= 0",
+     "sub-cell temp_core settled supply current -0.001555 A < -1e-09"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(ptat)",
+      "t_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "f7243e1cbddda0a8f50417d7add4b015c212bbf3957eac671fa408eda32b1e73",
+     "first_sample_supply_current_a": 7.849179355038956e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "pk_pk_rel": 7.359157198552703e-06,
+    "por_raw_trail_max_v": 2.969999989890028,
+    "prev_window_mean_a": -0.001531733926088154,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 2.675641102126299,
+    "resetn_trail_v": 2.6756411021256468,
+    "runtime_s": 6.329,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.3632892966706683e-06,
+     "por_comparator": 1.9894051371571504e-07,
+     "por_output_chain": 2.141673527297892e-05,
+     "temp_core": -0.0015546991974409298
+    },
+    "subcell_sum_a": -0.0015317202323575645,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 2.97,
+    "temperature_c": -40,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "ff_-40c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 3.089371090498924e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "c2a465ea40192fdf1cf96b838db7e5c38e038831079c4233a29b70d28753f35e",
+     "first_sample_supply_current_a": 2.097468147760416e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.130074399995
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.9729128368242748,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 6.990184657184023e-12,
+    "i_total_a": 3.089371090453773e-05,
+    "id": "ff_-40c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(ptat)",
+      "time_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -3.08937e-05,
+     "resetn_trail": 2.97291,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 3.5296950126306123e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(ptat) in [-2.097, -2.097] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.ptat_trim) in [-7120, -7120] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2.t1) in [-2.435, -2.435] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2.t2) in [-7119, -7119] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2trim.t1) in [-7120, -7120] V outside [-0.30, 3.80]"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(ptat)",
+      "t_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "9922884671d96c9f3b9dabf7b0050507b80f37c5e448cec0fe0196ed77055319",
+     "first_sample_supply_current_a": 7.849179355038956e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "pk_pk_rel": 3.3707631570073485e-10,
+    "por_raw_trail_max_v": 3.29999998964941,
+    "prev_window_mean_a": 3.089371090475368e-05,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 2.972912836824597,
+    "resetn_trail_v": 2.972912836824271,
+    "runtime_s": 6.536,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.3817205001873816e-06,
+     "por_comparator": 2.2001133898439562e-07,
+     "por_output_chain": 2.6412206805285337e-05,
+     "temp_core": 2.879772260080616e-06
+    },
+    "subcell_sum_a": 3.089371090453773e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": -40,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "ff_-40c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 3.6481795073033444e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "b60441b4f8f27dd3edfcf0f70ed2a2536375045fd92ac935ecada4072975598a",
+     "first_sample_supply_current_a": 2.097468147760416e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.130074399995
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.2663010698412296,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 8.484772189144195e-13,
+    "i_total_a": 3.64817950729014e-05,
+    "id": "ff_-40c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(ptat)",
+      "time_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -3.64818e-05,
+     "resetn_trail": 3.2663,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 1.3505636410685822e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(ptat) in [-2.097, -2.097] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.ptat_trim) in [-7120, -7120] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xr2.t1) in [-2.435, -2.435] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xr2.t2) in [-7119, -7119] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xr2trim.t1) in [-7120, -7120] V outside [-0.30, 4.13]"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(ptat)",
+      "t_s": 8.024e-05,
+      "v": -1.990650355639284
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "042e37abd8d303182389c29dff291d2846936b88a33817f77ce09de70af9bfd4",
+     "first_sample_supply_current_a": 7.849179355038956e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "pk_pk_rel": 2.4830830691616026e-10,
+    "por_raw_trail_max_v": 3.629999989334368,
+    "prev_window_mean_a": 3.648179507287045e-05,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 3.266301069841567,
+    "resetn_trail_v": 3.2663010698412154,
+    "runtime_s": 6.382,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.401129735682354e-06,
+     "por_comparator": 2.4108079775370894e-07,
+     "por_output_chain": 3.18987402698758e-05,
+     "temp_core": 2.940844269589535e-06
+    },
+    "subcell_sum_a": 3.6481795072901395e-05,
+    "sum_minus_direct_rel": -1.8574369941208833e-16,
+    "supply_v": 3.63,
+    "temperature_c": -40,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.63
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "ff_27c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.008002485875342866,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.n2)",
+      "t_s": 0.00013024,
+      "v": 3.882056052582902
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "318b2fc825dcc5565fb0027e026545e2099e2e06c2ad7e0fddd7f9277f13ebae",
+     "first_sample_supply_current_a": -0.004693321095505773,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586638775.1452028
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n1)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nt)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "resetn_trail_v": 2.713389156850937,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 9.379605944623188e-12,
+    "i_total_a": 2.0879787803114263e-05,
+    "id": "ff_27c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002312872986738044,
+      "v": -0.4071283560712392
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.08798e-05,
+     "resetn_trail": 2.71339,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 5.841479737271678e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "bf8a8374a7f1ac288fd2d710c171986cfcb0a3c5ea8991406071b1750596876d",
+     "first_sample_supply_current_a": 5.911115500527721e-24,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.5184986561665327e-10,
+    "por_raw_trail_max_v": 2.969999939403403,
+    "prev_window_mean_a": 2.0879787803310107e-05,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 2.713389156850971,
+    "resetn_trail_v": 2.7133891568505764,
+    "runtime_s": 6.383,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6995900724073307e-06,
+     "por_comparator": 2.0422130479235658e-07,
+     "por_output_chain": 1.5414215863919044e-05,
+     "temp_core": 3.56176056199553e-06
+    },
+    "subcell_sum_a": 2.0879787803114263e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 2.97,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "ff_27c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.007873226609015932,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.n2)",
+      "t_s": 0.00013024,
+      "v": 3.882056052582902
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "f2cf68ef207421333829ef2126bba5747b7c7badd8ffe378bb1120f82813068a",
+     "first_sample_supply_current_a": -0.004693321095505773,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586638775.1452028
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n1)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nt)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "resetn_trail_v": 3.0166866437085345,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 8.814231688637008e-12,
+    "i_total_a": 2.4442802482463578e-05,
+    "id": "ff_27c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002559373015064881,
+      "v": -0.542504256457367
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.44428e-05,
+     "resetn_trail": 3.01669,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 1.0156215027688915e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "92a8c14f09bbfd714241c87e6fb48675bc3205897a77d1041f322bf2a0980979",
+     "first_sample_supply_current_a": 5.911115500527721e-24,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.3895619486387905e-10,
+    "por_raw_trail_max_v": 3.299999938018493,
+    "prev_window_mean_a": 2.4442802482248134e-05,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 3.016686643709418,
+    "resetn_trail_v": 3.0166866437082844,
+    "runtime_s": 6.535,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.7193412367713155e-06,
+     "por_comparator": 2.2533609942856155e-07,
+     "por_output_chain": 1.887931185300999e-05,
+     "temp_core": 3.618813293253713e-06
+    },
+    "subcell_sum_a": 2.4442802482463578e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "ff_27c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.007736685774651019,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.nz)",
+      "t_s": 0.00013024,
+      "v": -58201.79012115718
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "dac3db3d28d63e61a66fdb48248b7ab550aee70eddfaae11b530c9e675f5865e",
+     "first_sample_supply_current_a": -0.004693321095505773,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586638775.1452028
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n1)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nt)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "resetn_trail_v": 3.3173447728183034,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 6.417088386584501e-12,
+    "i_total_a": 2.8340167838031464e-05,
+    "id": "ff_27c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002786539101903306,
+      "v": -0.5436927695594727
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.83402e-05,
+     "resetn_trail": 3.31734,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 1.1348545541556794e-06,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "2667ea727266c33f4396bf90c2399e617e1ff035201e73dc9798dfafff4e731d",
+     "first_sample_supply_current_a": 5.911115500527721e-24,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 2.7385686237797324e-10,
+    "por_raw_trail_max_v": 3.629999936045223,
+    "prev_window_mean_a": 2.8340167837849602e-05,
+    "process": "ff",
+    "reasons": [],
+    "resetn_trail_max_v": 3.31734477281883,
+    "resetn_trail_v": 3.31734477281843,
+    "runtime_s": 6.485,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.7402732517594558e-06,
+     "por_comparator": 2.464510027345412e-07,
+     "por_output_chain": 2.2677254874391574e-05,
+     "temp_core": 3.676188709145896e-06
+    },
+    "subcell_sum_a": 2.8340167838031467e-05,
+    "sum_minus_direct_rel": 1.1955228382488452e-16,
+    "supply_v": 3.63,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.63
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "fs_27c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.00467520492047461,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.00017024,
+      "v": 3.500978160922994
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "e4a2c0c0e95d5e8dc90af200139915798bf04b7f52c9c8d4983155ebac655451",
+     "first_sample_supply_current_a": -0.004693321122097624,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.973027
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.7332714147591495,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 2.854070083650186e-12,
+    "i_total_a": 1.9329921236555367e-05,
+    "id": "fs_27c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.003357862524344543,
+      "v": -0.336243760290295
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -1.93299e-05,
+     "resetn_trail": 2.73327,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 1.0986364149033457e-06,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "fc04ce91243df3546a3191db963c6b9ee848ec0d6d6e63b97922ca2e88b5f71e",
+     "first_sample_supply_current_a": 2.058614900949385e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.942406250240949e-10,
+    "por_raw_trail_max_v": 2.969999986339672,
+    "prev_window_mean_a": 1.9329921236610536e-05,
+    "process": "fs",
+    "reasons": [],
+    "resetn_trail_max_v": 2.73327141475905,
+    "resetn_trail_v": 2.733271414758675,
+    "runtime_s": 6.311,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6779040313163179e-06,
+     "por_comparator": 2.0504276156868018e-07,
+     "por_output_chain": 1.3967677544392624e-05,
+     "temp_core": 3.4792968992777435e-06
+    },
+    "subcell_sum_a": 1.9329921236555367e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 2.97,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "fs_27c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004671891465829694,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.00020024,
+      "v": 3.800833888331385
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "ea1cb92fec9444d5d3da497a4747c60db3c66eed25bc68d4c8f78754554fb3a2",
+     "first_sample_supply_current_a": -0.004693321122097624,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.973027
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.0365829678978713,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 9.249559250257566e-12,
+    "i_total_a": 2.2637461839647374e-05,
+    "id": "fs_27c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.00368576821572934,
+      "v": -0.6295891954109281
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.26375e-05,
+     "resetn_trail": 3.03658,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 1.685716927900626e-06,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "67d9f4f61220a6a131509c81b64cad580988ba0b1590de76ddf5477d822af62d",
+     "first_sample_supply_current_a": 2.058614900949385e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.7434058871270153e-10,
+    "por_raw_trail_max_v": 3.299999986003396,
+    "prev_window_mean_a": 2.263746183985676e-05,
+    "process": "fs",
+    "reasons": [],
+    "resetn_trail_max_v": 3.036582967898303,
+    "resetn_trail_v": 3.036582967897923,
+    "runtime_s": 6.409,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6928764998301079e-06,
+     "por_comparator": 2.2617540059058122e-07,
+     "por_output_chain": 1.7190536690284956e-05,
+     "temp_core": 3.527873248941727e-06
+    },
+    "subcell_sum_a": 2.2637461839647374e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "fs_27c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004668258977829133,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.00024024,
+      "v": 4.20064953157406
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "cc9bdbd9f4aeebe583da05ba65468dc48df888dff492025213b1da721eef7ea1",
+     "first_sample_supply_current_a": -0.004693321122097624,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.973027
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.337584947117769,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 1.901297207840519e-12,
+    "i_total_a": 2.6263272307253083e-05,
+    "id": "fs_27c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.003996812135421428,
+      "v": -0.3780381858647472
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.62633e-05,
+     "resetn_trail": 3.33758,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 1.0544286558162548e-06,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "29747e216e026a6c87c68594f7991be65f47e8b0a26beb4c10759ccaf22779a8",
+     "first_sample_supply_current_a": 2.058614900949385e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.0225091227529204e-10,
+    "por_raw_trail_max_v": 3.629999985586141,
+    "prev_window_mean_a": 2.626327230720315e-05,
+    "process": "fs",
+    "reasons": [],
+    "resetn_trail_max_v": 3.337584947118901,
+    "resetn_trail_v": 3.3375849471175965,
+    "runtime_s": 6.453,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.707840783353892e-06,
+     "por_comparator": 2.473039612481805e-07,
+     "por_output_chain": 2.0732155348470423e-05,
+     "temp_core": 3.575972214180586e-06
+    },
+    "subcell_sum_a": 2.6263272307253083e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.63,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.63
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "sf_27c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004674126952652184,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.0001713585443986144,
+      "v": 3.513191556928317
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "dbc9f752e4646c3eb3b3dbdd4ba4b31deffb5ec24ae13379f0cefa8e76e0e5fe",
+     "first_sample_supply_current_a": -0.00469332112209931,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.9730265
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.6835121505932102,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 1.9074759408803224e-12,
+    "i_total_a": 2.0392991720647383e-05,
+    "id": "sf_27c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.001864509667455605,
+      "v": -0.4575252112553505
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.0393e-05,
+     "resetn_trail": 2.68351,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 4.0599009355323805e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "189ba5ae8c144c5ba8afa64c7452ca2c042327da942f110bc15bc2c54900663f",
+     "first_sample_supply_current_a": -1.402752875169623e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.4936067318770904e-10,
+    "por_raw_trail_max_v": 2.969999836424788,
+    "prev_window_mean_a": 2.0392991720608484e-05,
+    "process": "sf",
+    "reasons": [],
+    "resetn_trail_max_v": 2.683512150594375,
+    "resetn_trail_v": 2.6835121505935455,
+    "runtime_s": 6.326,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6976025157665046e-06,
+     "por_comparator": 2.032030008386073e-07,
+     "por_output_chain": 1.4945240973980607e-05,
+     "temp_core": 3.546945230061661e-06
+    },
+    "subcell_sum_a": 2.039299172064738e-05,
+    "sum_minus_direct_rel": -1.6614196854632195e-16,
+    "supply_v": 2.97,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "sf_27c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004670699079318785,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.0002013585443986144,
+      "v": 3.813038118517754
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "1289d64b8aedff60828389deeaf047b886c88d599192609c021c8b4bbb7c6566",
+     "first_sample_supply_current_a": -0.00469332112209931,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.9730265
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.988350605524454,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 3.37824540067595e-12,
+    "i_total_a": 2.3814489413384842e-05,
+    "id": "sf_27c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002063094617464528,
+      "v": -0.3790420277619877
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.38145e-05,
+     "resetn_trail": 2.98835,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 4.445451243916747e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "3d37c48d0ba10022734e1a28c27df86c592eb39c5d54188e917f32d58ac5d171",
+     "first_sample_supply_current_a": -1.402752875169623e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 2.7556580347810677e-10,
+    "por_raw_trail_max_v": 3.299999835114652,
+    "prev_window_mean_a": 2.381448941330439e-05,
+    "process": "sf",
+    "reasons": [],
+    "resetn_trail_max_v": 2.988350605524858,
+    "resetn_trail_v": 2.98835060552435,
+    "runtime_s": 6.326,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.7128153904566203e-06,
+     "por_comparator": 2.2430175137778253e-07,
+     "por_output_chain": 1.8279817430813416e-05,
+     "temp_core": 3.597554840737023e-06
+    },
+    "subcell_sum_a": 2.3814489413384842e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "sf_27c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004666953525570748,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.xr1.t1)",
+      "t_s": 0.0002413585443986144,
+      "v": 4.21283617922318
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "c752f2e4002691d22bd90ab965c0da050f6a09b3a196dc43afb7e3be1a68712f",
+     "first_sample_supply_current_a": -0.00469332112209931,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr1.t2)",
+      "v": -586634707.9730265
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.289955732191425,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 3.1076539964110304e-12,
+    "i_total_a": 2.7552895744162386e-05,
+    "id": "sf_27c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002251744510470688,
+      "v": -0.491370116149884
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.75529e-05,
+     "resetn_trail": 3.28996,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 1.5446062917068352e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "ac26d6c291913681e19d7166bf852549fff878ba23f5e75ca1367833278a1c91",
+     "first_sample_supply_current_a": -1.402752875169623e-29,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 2.2879586081862657e-10,
+    "por_raw_trail_max_v": 3.629999831734792,
+    "prev_window_mean_a": 2.755289574424801e-05,
+    "process": "sf",
+    "reasons": [],
+    "resetn_trail_max_v": 3.289955732192519,
+    "resetn_trail_v": 3.289955732191512,
+    "runtime_s": 6.325,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.7279756781987977e-06,
+     "por_comparator": 2.454007489816732e-07,
+     "por_output_chain": 2.1932364792421137e-05,
+     "temp_core": 3.6471545245607784e-06
+    },
+    "subcell_sum_a": 2.7552895744162386e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.63,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.63
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "ss_27c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 1.8899218173203675e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "789729a689edb155984f8445160e36b0ef39f26384fa3871d605ac1c46209104",
+     "first_sample_supply_current_a": 2.024572018855268e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089557927648
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.7065152111591595,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 1.7175460500420453e-12,
+    "i_total_a": 1.889609562794621e-05,
+    "id": "ss_27c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nd)",
+      "time_s": 0.002599772389422889,
+      "v": -0.3037348629246716
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -1.88961e-05,
+     "resetn_trail": 2.70652,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 2.313733946920565e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "62782ac8765345ee28054457bc99fcd47316faa508d930b7f70c74b4c7930fed",
+     "first_sample_supply_current_a": 2.189704306832364e-25,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.3581656169595953e-10,
+    "por_raw_trail_max_v": 2.969999980973833,
+    "prev_window_mean_a": 1.8896095627978663e-05,
+    "process": "ss",
+    "reasons": [],
+    "resetn_trail_max_v": 2.706515211159576,
+    "resetn_trail_v": 2.7065152111591275,
+    "runtime_s": 6.478,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6838553916084e-06,
+     "por_comparator": 2.040213757901047e-07,
+     "por_output_chain": 1.3517296150625776e-05,
+     "temp_core": 3.490922709921925e-06
+    },
+    "subcell_sum_a": 1.8896095627946205e-05,
+    "sum_minus_direct_rel": -1.793032727886048e-16,
+    "supply_v": 2.97,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "ss_27c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.005327085886562117,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.m3d)",
+      "t_s": 0.002858042347345261,
+      "v": 4.2460384984297
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "30002f8811b44ddd56d23b613e4c1410bb95c378514522a14f42252c2c829a53",
+     "first_sample_supply_current_a": 2.024572018855268e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089557927648
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m3d)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "resetn_trail_v": 3.0108701452855624,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 1.959288312847009e-09,
+    "i_total_a": -0.00467244574614659,
+    "id": "ss_27c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.m2d)",
+      "time_s": 0.002862100282038537,
+      "v": 4.297181656426108
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": 0.00467245,
+     "resetn_trail": 3.01087,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 9.104125850261676e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(xdut.xtemp.m2d) in [4.289, 4.289] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.nb) in [4.832, 4.832] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.nc) in [-5.866e+08, -5.861e+08] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr1.t1) in [5.095, 5.095] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr1.t2) in [-5.866e+08, -5.861e+08] V outside [-0.30, 3.80]",
+     "settled total supply current -0.004672 A <= 0",
+     "sub-cell temp_core settled supply current -0.004691 A < -1e-09"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.m2d)",
+      "t_s": 0.002862100282038537,
+      "v": 4.297181656426108
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "365f7b1d361f328cef485e007a24b41653c1e3dd9b7b6b5c322a3818dade6181",
+     "first_sample_supply_current_a": 2.189704306832364e-25,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)"
+     ]
+    },
+    "pk_pk_rel": 7.920455101617729e-10,
+    "por_raw_trail_max_v": 3.299999980759581,
+    "prev_window_mean_a": -0.004672445755301258,
+    "process": "ss",
+    "reasons": [],
+    "resetn_trail_max_v": 3.010870145286092,
+    "resetn_trail_v": 3.010870145285638,
+    "runtime_s": 6.477,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.6987423703623466e-06,
+     "por_comparator": 2.2513332173818557e-07,
+     "por_output_chain": 1.6612356962614083e-05,
+     "temp_core": -0.004690981978801304
+    },
+    "subcell_sum_a": -0.00467244574614659,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3000000000000003
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "ss_27c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 2.5572687548995936e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "c937eccb35b4028bcbbb84bcbba9323a9f2ff3c6f906997e8ac8e175299cedbb",
+     "first_sample_supply_current_a": 2.024572018855268e-12,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089557927648
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.3125006279514686,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 2.3961298926664966e-06,
+    "i_total_a": -0.006114513321026169,
+    "id": "ss_27c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.m2d)",
+      "time_s": 0.003096113413278809,
+      "v": 4.627250510000749
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": 0.00611451,
+     "resetn_trail": 3.3125,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 5.431382671004944e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(xdut.xtemp.m2d) in [4.63, 4.63] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.n2) in [-0.9349, -0.9349] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.nb) in [5.163, 5.163] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.nc) in [-5.866e+08, -5.861e+08] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.nz) in [1.756e+08, 2.156e+08] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.pg) in [4.766, 4.766] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xr1.t1) in [5.426, 5.426] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xr1.t2) in [-5.866e+08, -5.861e+08] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xrz.t1) in [1.756e+08, 2.156e+08] V outside [-0.30, 4.13]",
+     "v(xdut.xtemp.xrz.t2) in [-1.16, -1.16] V outside [-0.30, 4.13]",
+     "settled total supply current -0.006115 A <= 0",
+     "sub-cell temp_core settled supply current -0.006136 A < -1e-09"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.m2d)",
+      "t_s": 0.003096113413278809,
+      "v": 4.627250510000749
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "cfd67562f9287613d0762835aaabd29928ffd80e688be9da99fc1cf47d56fc46",
+     "first_sample_supply_current_a": 2.189704306832364e-25,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "pk_pk_rel": 1.9584733073514647e-06,
+    "por_raw_trail_max_v": 3.629999980374703,
+    "prev_window_mean_a": -0.006114527972194317,
+    "process": "ss",
+    "reasons": [],
+    "resetn_trail_max_v": 3.312500627952033,
+    "resetn_trail_v": 3.312500627951169,
+    "runtime_s": 6.427,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.7134184514300472e-06,
+     "por_comparator": 2.462419423531827e-07,
+     "por_output_chain": 2.0011642764352274e-05,
+     "temp_core": -0.006136484624184304
+    },
+    "subcell_sum_a": -0.0061145133210261686,
+    "sum_minus_direct_rel": 1.4185294764274688e-16,
+    "supply_v": 3.63,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.6299999999999994
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "tt_27c_2.97v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.004674662033102511,
+    "onset": {
+     "first_exit": {
+      "node": "v(xdut.xtemp.nc)",
+      "t_s": 0.002466790787661319,
+      "v": -1173788.522921228
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "3b56a964119480de53d3dc4b4c61eace96c20834f4f69f8e446428c2e51d45d5",
+     "first_sample_supply_current_a": 0.005930945209631102,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089487522213
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 2.7100541142418213,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 7.579424060901263e-12,
+    "i_total_a": 1.986499071200297e-05,
+    "id": "tt_27c_2.97v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(xdut.xtemp.nz)",
+      "time_s": 0.002460980009355419,
+      "v": -0.6240150645886163
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 2.97,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -1.9865e-05,
+     "resetn_trail": 2.71005,
+     "vdd_trail": 2.97
+    },
+    "meas_agree_rel": 4.675560721681235e-07,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "45d525f93a86356dd21b170469de142a416538d20cf3b0ec842709914b381d91",
+     "first_sample_supply_current_a": 5.673478425829969e-30,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 3.899090833984824e-10,
+    "por_raw_trail_max_v": 2.969999970895127,
+    "prev_window_mean_a": 1.9864990712153535e-05,
+    "process": "tt",
+    "reasons": [],
+    "resetn_trail_max_v": 2.710054114242587,
+    "resetn_trail_v": 2.710054114242171,
+    "runtime_s": 6.429,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.6879071268140814e-06,
+     "por_comparator": 2.0414003305584905e-07,
+     "por_output_chain": 1.4453244705239076e-05,
+     "temp_core": 3.519698846893965e-06
+    },
+    "subcell_sum_a": 1.9864990712002973e-05,
+    "sum_minus_direct_rel": 1.7055793471728128e-16,
+    "supply_v": 2.97,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 2.97
+   },
+   "outcome": "recovered-after-excursion"
+  },
+  "tt_27c_3.30v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": 2.3236357201887137e-05,
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "6e28c24e588e5f25abba4139e5f8e92d0e529838635a87cd297f5f414e20640d",
+     "first_sample_supply_current_a": 0.005930945209631102,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089487522213
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ]
+    },
+    "resetn_trail_v": 3.0138509523297716,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 2.2677110006636016e-06,
+    "i_total_a": -0.006240439610574621,
+    "id": "tt_27c_3.30v",
+    "initial_sample": {
+     "first_later_excursion": {
+      "node": "v(ptat)",
+      "time_s": 0.002693616929668395,
+      "v": -1.578162544277373
+     },
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.3,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": 0.00624044,
+     "resetn_trail": 3.01385,
+     "vdd_trail": 3.3
+    },
+    "meas_agree_rel": 6.240351696322511e-08,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [
+     "v(ptat) in [-2.024, -2.024] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.m2d) in [4.3, 4.3] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.n2) in [-0.9348, -0.9348] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.nb) in [4.832, 4.832] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.nc) in [-5.866e+08, -5.862e+08] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.nz) in [1.789e+08, 2.189e+08] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.pg) in [4.445, 4.445] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.ptat_trim) in [-7120, -7120] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr1.t1) in [5.096, 5.096] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr1.t2) in [-5.866e+08, -5.862e+08] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2.t1) in [-2.371, -2.371] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2.t2) in [-7119, -7119] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xr2trim.t1) in [-7120, -7120] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xrz.t1) in [1.789e+08, 2.189e+08] V outside [-0.30, 3.80]",
+     "v(xdut.xtemp.xrz.t2) in [-1.16, -1.16] V outside [-0.30, 3.80]",
+     "settled total supply current -0.00624 A <= 0",
+     "sub-cell temp_core settled supply current -0.00626 A < -1e-09"
+    ],
+    "onset": {
+     "first_exit": {
+      "node": "v(ptat)",
+      "t_s": 0.002693616929668395,
+      "v": -1.578162544277373
+     },
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "3ac502e001c36a4ee569946729f6cfe39d0150d3cacaf0a209994815db9cb4fa",
+     "first_sample_supply_current_a": 5.673478425829969e-30,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "pk_pk_rel": 1.8664746184475371e-06,
+    "por_raw_trail_max_v": 3.299999970414504,
+    "prev_window_mean_a": -0.006240453762088175,
+    "process": "tt",
+    "reasons": [],
+    "resetn_trail_max_v": 3.013850952330804,
+    "resetn_trail_v": 3.013850952330018,
+    "runtime_s": 6.276,
+    "status": "non-physical-branch",
+    "subcell_a": {
+     "bias_core": 1.7029783428167835e-06,
+     "por_comparator": 2.25253235654726e-07,
+     "por_output_chain": 1.7732087606737232e-05,
+     "temp_core": -0.00626009992975983
+    },
+    "subcell_sum_a": -0.006240439610574621,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.3,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.3
+   },
+   "outcome": "physical-start-nonphysical-landing"
+  },
+  "tt_27c_3.63v": {
+   "comparison_errors": [],
+   "control": {
+    "first_sample_s": 0.0,
+    "first_sample_vdd_v": 0.0,
+    "i_total_a": -0.007759342430296485,
+    "onset": {
+     "first_exit": {
+      "node": "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "t_s": 0.002947145251073484,
+      "v": 4.908947701814626
+     },
+     "first_sample_out_of_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "d9971b3b790e1ba2a2b856a5a8ab0a823fddaecd9a934a27e85ab4ded78dd81c",
+     "first_sample_supply_current_a": 0.005930945209631102,
+     "first_sample_worst": {
+      "node": "v(xdut.xtemp.xr2trim.t1)",
+      "v": -7120.089487522213
+     },
+     "never_inside_bounds": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)"
+     ],
+     "trailing_out_of_bounds": [
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(ptat)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.n1)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nt)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)"
+     ]
+    },
+    "resetn_trail_v": 3.314969517475366,
+    "status": "non-physical-branch"
+   },
+   "fresh": {
+    "diagnostics": [],
+    "drift_rel": 3.963346081142552e-12,
+    "i_total_a": 2.691205225744558e-05,
+    "id": "tt_27c_3.63v",
+    "initial_sample": {
+     "first_later_excursion": null,
+     "initialized_nodes_v": {
+      "v(ptat)": 0.0,
+      "v(xdut.xtemp.nb)": 0.0,
+      "v(xdut.xtemp.nc)": 0.0,
+      "v(xdut.xtemp.ptat_trim)": 0.0,
+      "v(xdut.xtemp.xr1.t1)": 0.0,
+      "v(xdut.xtemp.xr1.t2)": 0.0,
+      "v(xdut.xtemp.xr2.t1)": 0.0,
+      "v(xdut.xtemp.xr2.t2)": 0.0,
+      "v(xdut.xtemp.xr2trim.t1)": 0.0
+     },
+     "missing_nodes": [],
+     "outside_start_rails_v": {},
+     "ramp_setpoint_v": 3.63,
+     "time_s": 0.0,
+     "vdd_v": 0.0
+    },
+    "klt_status": "pass",
+    "meas": {
+     "iq_trail_neg": -2.69121e-05,
+     "resetn_trail": 3.31497,
+     "vdd_trail": 3.63
+    },
+    "meas_agree_rel": 1.7740213181578756e-06,
+    "ngspice": "ngspice-47",
+    "nonphysical_reasons": [],
+    "onset": {
+     "first_exit": null,
+     "first_sample_out_of_bounds": [],
+     "first_sample_s": 0.0,
+     "first_sample_sha256": "e50b42153de9bafe830cf77639ee2322f5ed2fdad0712ee38854081aff0a7bbe",
+     "first_sample_supply_current_a": 5.673478425829969e-30,
+     "first_sample_worst": null,
+     "never_inside_bounds": [],
+     "trailing_out_of_bounds": []
+    },
+    "pk_pk_rel": 2.983808767069631e-10,
+    "por_raw_trail_max_v": 3.629999969660555,
+    "prev_window_mean_a": 2.691205225755224e-05,
+    "process": "tt",
+    "reasons": [],
+    "resetn_trail_max_v": 3.314969517475943,
+    "resetn_trail_v": 3.314969517475539,
+    "runtime_s": 6.274,
+    "status": "ok",
+    "subcell_a": {
+     "bias_core": 1.7180096109916209e-06,
+     "por_comparator": 2.463648410296669e-07,
+     "por_output_chain": 2.1329504876910338e-05,
+     "temp_core": 3.6181729285139533e-06
+    },
+    "subcell_sum_a": 2.691205225744558e-05,
+    "sum_minus_direct_rel": 0.0,
+    "supply_v": 3.63,
+    "temperature_c": 27,
+    "trail_max_gap_s": 1.0000000000003062e-05,
+    "trail_samples": 501,
+    "unsettled_reasons": [],
+    "vdd_trail_v": 3.63
+   },
+   "outcome": "recovered"
+  }
+ },
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 5,
+  "fleet_pdk_reporting": 5,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner as /opt/pdk/sky130A/...)",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "root": "<host $PDK_ROOT>",
+  "variant": "sky130A"
+ },
+ "predecessor_deck_comparison": null,
+ "provenance": {
+  "capacity_wait_s": 600.0,
+  "dut_sha256": "24adbcf0a0e9907ee159e6d148dcaad5c2c44120d3ab30258799e190020a5c36",
+  "hashes": {
+   "physical-start/split-ff": {
+    "deck_sha256": "0814ffb44dafb36ec2c22119edd5101a6fedff1cd2a15be385b53965efff1af9",
+    "request_sha256": "66b535269f723369357bb7f87a7ed53fc86542135e65d55ed9bd5fe1c69721dd"
+   },
+   "physical-start/split-fs": {
+    "deck_sha256": "0814ffb44dafb36ec2c22119edd5101a6fedff1cd2a15be385b53965efff1af9",
+    "request_sha256": "d627972c801edaee430a7c2678bf9a243b439d682a8de9a86f50a6a7eb13432b"
+   },
+   "physical-start/split-sf": {
+    "deck_sha256": "0814ffb44dafb36ec2c22119edd5101a6fedff1cd2a15be385b53965efff1af9",
+    "request_sha256": "e8e8b7039b7540bdc9e53f23c041ddb14f67468baafb42fe8bbb8aa00af6dead"
+   },
+   "physical-start/split-ss": {
+    "deck_sha256": "0814ffb44dafb36ec2c22119edd5101a6fedff1cd2a15be385b53965efff1af9",
+    "request_sha256": "9495a76fb4dfd569371a40c3bba9b465d003c0b97344850f4de040e3823d0ac8"
+   },
+   "physical-start/split-tt": {
+    "deck_sha256": "0814ffb44dafb36ec2c22119edd5101a6fedff1cd2a15be385b53965efff1af9",
+    "request_sha256": "5021bfbad12f837809d0a7087c0ab97ad6ce6e88d05cd4844ab781cda632ca99"
+   }
+  },
+  "manifest_sha256": "337f0ea65767b6c429626077b84e811cc713443739491f988e2b0581bdc6e989",
+  "retries": [
+   {
+    "at_utc": "2026-12-26T03:17:49Z",
+    "capacity_wait_s": 600.0,
+    "keys": [
+     "physical-start/split-fs"
+    ],
+    "processes": [
+     "fs"
+    ],
+    "results": [
+     {
+      "exit": 0,
+      "job_id": "klt-sim-e238ec27591d",
+      "rate": 10000,
+      "status": "pass",
+      "tag": "r10000",
+      "variant": "physical-start/split-fs/iq-total"
+     }
+    ],
+    "split_process": true
+   }
+  ],
+  "testbench_sha256": "0079e0adb0e07df406e057d135ee769bd3180d485cab7e02990d05e52a6fcc6d"
+ },
+ "record_id": "20261226-032515-eb1de212-solver-sensitivity",
+ "requests": {
+  "physical-start": {
+   "capacity_wait_s": {
+    "ff": 600.0,
+    "fs": 600.0,
+    "sf": 600.0,
+    "ss": 600.0,
+    "tt": 600.0
+   },
+   "first_whole_grid_attempt": {
+    "first_attempt_diagnostic": "",
+    "outcome": "NOT SUBMITTED / no report",
+    "state": "iq-total"
+   },
+   "instance_type": [
+    "m6i.4xlarge"
+   ],
+   "job_id": {
+    "ff": "klt-sim-9e1ff75d9e92",
+    "fs": "klt-sim-e238ec27591d",
+    "sf": "klt-sim-990561e10c46",
+    "ss": "klt-sim-1b1533d4fc9c",
+    "tt": "klt-sim-926e9e6af9e2"
+   },
+   "outcome": {
+    "ff": "pass",
+    "fs": "pass",
+    "sf": "pass",
+    "ss": "pass",
+    "tt": "pass"
+   },
+   "runner_klt_version": "0.10.0",
+   "split_by_process": {
+    "ff": {
+     "capacity_wait_s": 600.0,
+     "client_klt_version": "0.10.11.dev1015+g2b2b58a2ad81",
+     "client_pdk_report": {
+      "install": {
+       "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+       "synced": "2026-11-23T06:48:26Z",
+       "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+       "via": "artifact-broker"
+      },
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "store_layout": "manager_family",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+     },
+     "corner_count": 6,
+     "elapsed_seconds": 28,
+     "instance_type": "m6i.4xlarge",
+     "job_id": "klt-sim-9e1ff75d9e92",
+     "lifecycle": "spot",
+     "outcome": "pass",
+     "outcome_id": "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-ff#attempt1",
+     "runner_klt_version": "0.10.0",
+     "runner_pdk": {
+      "install": null,
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "sources-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+      "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "store_layout": "flat",
+      "variant": "sky130A"
+     },
+     "state": "done"
+    },
+    "fs": {
+     "capacity_wait_s": 600.0,
+     "client_klt_version": "0.10.11.dev1015+g2b2b58a2ad81",
+     "client_pdk_report": {
+      "install": {
+       "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+       "synced": "2026-11-23T06:48:26Z",
+       "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+       "via": "artifact-broker"
+      },
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "store_layout": "manager_family",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+     },
+     "corner_count": 3,
+     "elapsed_seconds": 21,
+     "failed_earlier_attempt_codes": [
+      "batch_no_capacity"
+     ],
+     "failed_earlier_attempt_ids": [
+      "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-fs#attempt1"
+     ],
+     "failed_earlier_attempts": [
+      "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable request(s) of finished job(s) \u2014 diagnostic only, still counted (2am#10251) + 128 vCPU held by 4 other launch(es) with unconfirmed admission, counted here (2am#10327) + 1 instance(s) of "
+     ],
+     "instance_type": "m6i.4xlarge",
+     "job_id": "klt-sim-e238ec27591d",
+     "lifecycle": "spot",
+     "outcome": "pass",
+     "outcome_id": "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-fs#attempt2",
+     "runner_klt_version": "0.10.0",
+     "runner_pdk": {
+      "install": null,
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "sources-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+      "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "store_layout": "flat",
+      "variant": "sky130A"
+     },
+     "state": "done"
+    },
+    "sf": {
+     "capacity_wait_s": 600.0,
+     "client_klt_version": "0.10.11.dev1015+g2b2b58a2ad81",
+     "client_pdk_report": {
+      "install": {
+       "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+       "synced": "2026-11-23T06:48:26Z",
+       "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+       "via": "artifact-broker"
+      },
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "store_layout": "manager_family",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+     },
+     "corner_count": 3,
+     "elapsed_seconds": 24,
+     "instance_type": "m6i.4xlarge",
+     "job_id": "klt-sim-990561e10c46",
+     "lifecycle": "spot",
+     "outcome": "pass",
+     "outcome_id": "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-sf#attempt1",
+     "runner_klt_version": "0.10.0",
+     "runner_pdk": {
+      "install": null,
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "sources-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+      "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "store_layout": "flat",
+      "variant": "sky130A"
+     },
+     "state": "done"
+    },
+    "ss": {
+     "capacity_wait_s": 600.0,
+     "client_klt_version": "0.10.11.dev1015+g2b2b58a2ad81",
+     "client_pdk_report": {
+      "install": {
+       "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+       "synced": "2026-11-23T06:48:26Z",
+       "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+       "via": "artifact-broker"
+      },
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "store_layout": "manager_family",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+     },
+     "corner_count": 3,
+     "elapsed_seconds": 23,
+     "instance_type": "m6i.4xlarge",
+     "job_id": "klt-sim-1b1533d4fc9c",
+     "lifecycle": "spot",
+     "outcome": "pass",
+     "outcome_id": "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-ss#attempt1",
+     "runner_klt_version": "0.10.0",
+     "runner_pdk": {
+      "install": null,
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "sources-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+      "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "store_layout": "flat",
+      "variant": "sky130A"
+     },
+     "state": "done"
+    },
+    "tt": {
+     "capacity_wait_s": 600.0,
+     "client_klt_version": "0.10.11.dev1015+g2b2b58a2ad81",
+     "client_pdk_report": {
+      "install": {
+       "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+       "synced": "2026-11-23T06:48:26Z",
+       "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+       "via": "artifact-broker"
+      },
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "store_layout": "manager_family",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+     },
+     "corner_count": 3,
+     "elapsed_seconds": 22,
+     "instance_type": "m6i.4xlarge",
+     "job_id": "klt-sim-926e9e6af9e2",
+     "lifecycle": "spot",
+     "outcome": "pass",
+     "outcome_id": "occ:iq-total-619-physical-start-20261226-030150/physical-start/split-tt#attempt1",
+     "runner_klt_version": "0.10.0",
+     "runner_pdk": {
+      "install": null,
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "sources-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+      "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "store_layout": "flat",
+      "variant": "sky130A"
+     },
+     "state": "done"
+    }
+   }
+  }
+ },
+ "run_git": {
+  "branch": "feature/issue-619",
+  "dirty": false,
+  "sha": "eb1de212"
+ },
+ "source_revision_note": "`eb1de212` on `feature/issue-619` (working tree dirty at submit time: False); record written at `eb1de212` (dirty: False); `capacity_wait_s=600.0` on initial submit; 1 retry submission(s) recorded in run.json. Each deck/request is identified by the sha256 values below.",
+ "supersedes": null,
+ "timestamp": "2026-12-26T03:25:15Z",
+ "title": "Effect of zero-volt initialization on the 18 initially out-of-bounds E12c Gear corners",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.11.dev1015+g2b2b58a2ad81",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; the grid ran on the fleet)",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7"
+ }
+}

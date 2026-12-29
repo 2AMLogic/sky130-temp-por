@@ -28,8 +28,8 @@
     "sized to the net's plane) rather than left to gen-compose's own normalization.",
     "Short D-D / G-G pair links and the SNSB divider tap are li1 legs.",
     "",
-    "KNOWN GAPS, disclosed in README.md: no hvi marker at the pinned klt build",
-    "(2AMLogic/klayout-tools#1912, closed upstream after this pin), resistor R is not",
+    "The 18 5 V MOS and their n-well tap rings carry voltage_flavor hvi (#467), and LVS",
+    "compares the flavour. KNOWN GAPS, disclosed in README.md: resistor R is not",
     "compared by LVS (only L and W, via lvs.options.compare_parameters; 2AMLogic/",
     "klayout-tools#2461), dummy units are unwired."
   ],
@@ -50,6 +50,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -65,6 +66,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -80,6 +82,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -95,6 +98,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -110,6 +114,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -125,6 +130,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -140,6 +146,7 @@
         "cols": 2,
         "dummy": 1,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true,
         "topology": "array"
       }
@@ -156,6 +163,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -171,6 +179,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -186,6 +195,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -201,6 +211,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -216,6 +227,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -231,6 +243,7 @@
         "cols": 2,
         "dummy": 1,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true,
         "topology": "array"
       }
@@ -247,6 +260,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -262,6 +276,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "pfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -275,7 +290,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -288,7 +304,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -301,7 +318,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -314,7 +332,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -327,7 +346,8 @@
         "inner_height_um": 1.0,
         "ring_width_um": 0.42,
         "contacts_per_side": 2,
-        "add_well": true
+        "add_well": true,
+        "voltage_flavor": "hvi"
       }
     },
     {
@@ -446,6 +466,7 @@
         "cols": 1,
         "dummy": 0,
         "flavor": "nfet",
+        "voltage_flavor": "hvi",
         "gate_contact": true
       }
     },
@@ -1785,11 +1806,11 @@
           },
           "waypoints_um": [
             [
-              6870.41,
+              6874.1,
               13.0
             ],
             [
-              6870.41,
+              6874.1,
               8.0
             ],
             [
@@ -2559,6 +2580,7 @@
     "reference": "design/netlist/por_comparator.spice",
     "subckt": "por_comparator",
     "options": {
+      "compare_mos_flavour": true,
       "compare_parameters": {
         "res_xhigh_po": [
           "L",

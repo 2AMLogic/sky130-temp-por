@@ -22,6 +22,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -37,6 +38,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -52,6 +54,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -67,6 +70,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -82,6 +86,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -97,6 +102,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -112,6 +118,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -127,6 +134,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -142,6 +150,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -157,6 +166,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -172,6 +182,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -187,6 +198,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -202,6 +214,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -217,6 +230,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -232,6 +246,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -247,6 +262,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -262,6 +278,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -277,6 +294,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -292,6 +310,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -307,6 +326,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -322,6 +342,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -337,6 +358,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -352,6 +374,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -367,6 +390,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -382,6 +406,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -397,6 +422,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -412,6 +438,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "pfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -427,6 +454,7 @@
     "cols": 1,
     "dummy": 0,
     "flavor": "nfet",
+    "voltage_flavor": "hvi",
     "gate_contact": true
    }
   },
@@ -456,7 +484,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -469,7 +498,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -482,7 +512,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -495,7 +526,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -508,7 +540,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -521,7 +554,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -534,7 +568,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -547,7 +582,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -560,7 +596,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -573,7 +610,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -586,7 +624,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -599,7 +638,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -612,7 +652,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -625,7 +666,8 @@
     "inner_height_um": 1.0,
     "ring_width_um": 0.42,
     "contacts_per_side": 2,
-    "add_well": true
+    "add_well": true,
+    "voltage_flavor": "hvi"
    }
   },
   {
@@ -4061,6 +4103,9 @@
   "subckt": "por_output_chain",
   "expand_multiplier": [
    "XCTIM"
-  ]
+  ],
+  "options": {
+   "compare_mos_flavour": true
+  }
  }
 }

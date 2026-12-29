@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Build fleet/submits.tsv and fleet/submit-error-*.json from the run's scratch directory.
+
+Read-only on the scratch directory; writes into the record's fleet/ directory:
+  submits.tsv  one row per submit attempt: target, attempt, start, end, exit, code, shards launched, message
+  submit-error-<name>-attempt<N>.json  every refusal envelope the client printed, in full
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+scratch = Path(sys.argv[1])
+record = Path(sys.argv[2])
+out = record / "fleet"
+out.mkdir(parents=True, exist_ok=True)
+
+names = ["ramp-2p970", "ramp-3p300", "ramp-3p630", "ramp-2p970-sfn40c", "ramp-3p300-fsn40c", "ramp-3p630-sfn40c", "ramp-3p630-sf125c"]
+label = {
+    "ramp-2p970": "2.970V rail",
+    "ramp-3p300": "3.300V rail",
+    "ramp-3p630": "3.630V rail",
+    "ramp-2p970-sfn40c": "one corner sf/2.970V/-40C",
+    "ramp-3p300-fsn40c": "one corner fs/3.300V/-40C",
+    "ramp-3p630-sfn40c": "one corner sf/3.630V/-40C",
+    "ramp-3p630-sf125c": "one corner sf/3.630V/125C",
+}
+
+
+def err_file(name, attempt):
+    new = scratch / "att" / f"{name}.attempt{attempt}.err"
+    old = scratch / f"{name}.submit.attempt{attempt}.err"
+    return new if new.exists() else old if old.exists() else None
+
+
+def launched_before(name, when):
+    """Shards of this request launched at or before `when`: a map entry with `launched_at`, or, for an
+    unsharded leg, the `batch-receipt.json` klt writes after its one launch (second precision)."""
+    n = 0
+    for path in scratch.glob(f"{name}/00-request-{name}/*/batch-shards.json"):
+        try:
+            doc = json.loads(path.read_text())
+        except ValueError:
+            continue
+        for shard in doc.get("shards", []):
+            at = shard.get("launched_at") or ""
+            if at and at[:19].replace("T", " ") <= when.replace("T", " "):
+                n += 1
+    for path in scratch.glob(f"{name}/00-request-{name}/*/batch-receipt.json"):
+        if path.stat().st_mtime <= when_epoch(when):
+            n += 1
+    return n
+
+
+def when_epoch(when):
+    from datetime import datetime, timezone
+
+    return datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+rows = []
+for name in names:
+    timeline = scratch / f"{name}.timeline"
+    if not timeline.exists():
+        continue
+    starts = {}
+    for line in timeline.read_text().splitlines():
+        m = re.match(r"submit attempt (\d+) start (\S+)", line)
+        if m:
+            starts[int(m.group(1))] = m.group(2)
+            continue
+        m = re.match(r"submit attempt (\d+) exit=(\d+) (\S+)", line)
+        if not m:
+            continue
+        attempt, rc, end = int(m.group(1)), m.group(2), m.group(3)
+        start = starts.get(attempt, "")
+        code, message, launched = "", "", 0
+        path = err_file(name, attempt)
+        if path is not None:
+            text = path.read_text()
+            launched = launched_before(name, end)
+            brace = text.find("{")
+            if brace >= 0:
+                try:
+                    env = json.loads(text[brace:])
+                    err = env.get("error") or {}
+                    code = err.get("code", "")
+                    message = err.get("message", "")
+                    if not any(r[1] == name for r in rows):
+                        # the first refusal of each request in full; the others differ in their figures only
+                        (out / f"submit-error-{name.replace('ramp-', '')}-attempt{attempt}.json").write_text(json.dumps(env, indent=2) + "\n")
+                except ValueError:
+                    message = text.strip().splitlines()[-1][:200]
+            elif rc == "0":
+                code, message = "submitted", ""
+        rows.append((label[name], name, attempt, start, end, rc, code, launched, message))
+
+with (out / "submits.tsv").open("w") as fh:
+    fh.write("target\trequest\tattempt\tstart_utc\tend_utc\texit_code\tcode\tshards_launched_by_request_after_attempt\tmessage\n")
+    for row in rows:
+        fh.write("\t".join(str(x) for x in row) + "\n")
+
+# The README's per-request table: one row per request.
+by_request: dict[str, list] = {}
+for row in rows:
+    by_request.setdefault(row[1], []).append(row)
+print("| Request | Attempts (UTC) | Result |", file=sys.stderr)
+print("|---|---|---|", file=sys.stderr)
+for name in names:
+    attempts = by_request.get(name, [])
+    if not attempts:
+        continue
+    times = ", ".join(a[3][11:19] for a in attempts)
+    codes = sorted({a[6] for a in attempts})
+    first = attempts[0]
+    last = attempts[-1]
+    refused = sum(a[6] == "batch_no_capacity" for a in attempts)
+    detail = f"`batch_no_capacity` at each of {refused} attempts" if refused == len(attempts) else ", ".join(f"{c} x{sum(a[6] == c for a in attempts)}" for c in codes)
+    running: set[int] = set()
+    flight: set[int] = set()
+    for a in attempts:
+        m = re.search(r"(\d+) vCPU already running", a[8] or "")
+        if m:
+            running.add(int(m.group(1)))
+        m = re.search(r"\+ (\d+) vCPU in flight", a[8] or "")
+        if m:
+            flight.add(int(m.group(1)))
+    print(
+        f"| `{name}` | {len(attempts)}: {times} | {detail}; {last[7]} unit(s) launched by the request; "
+        f"the refusal named {'/'.join(str(x) for x in sorted(running)) or '-'} vCPU running and {min(flight) if flight else '-'} to {max(flight) if flight else '-'} vCPU in flight |",
+        file=sys.stderr,
+    )
+print(f"{len(rows)} attempts, {sum(r[7] for r in rows)} shards launched")

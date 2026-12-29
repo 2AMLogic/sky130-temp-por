@@ -1,0 +1,91 @@
+report	testbench	corner_id	leg	class	complete	end_state	t_release_s	t_first_fall_s	t_last_fall_s	t_last_rise_s	v_resetn_end_v	t_first_reassert_s	n_reassert_min	rereleased	v_ih_v	v_il_v	diagnostics
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/-40C	schematic	sustained_release	true	high	0.00249256			0.00249256	2.67169		0	false	2.376	0.594	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/-40C	extracted	no_release	true	low					-0.00699736		0	false	2.376	0.594	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/27C	schematic	sustained_release	true	high	0.00246335			0.00246335	2.71005		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/27C	extracted	sustained_release	true	high	0.00250782			0.00250782	2.66776		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/125C	schematic	sustained_release	true	high	0.00250971			0.00250971	2.74765		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	tt/2.970V/125C	extracted	sustained_release	true	high	0.00259929			0.00259929	2.71892		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/-40C	schematic	sustained_release	true	high	0.00264773			0.00264773	2.66745		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/-40C	extracted	sustained_release	true	high	0.00274358			0.00274358	2.61043		0	false	2.376	0.594	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/27C	schematic	sustained_release	true	high	0.00260021			0.00260021	2.70652		0	false	2.376	0.594	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/27C	extracted	sustained_release	true	high	0.00269534			0.00269534	2.6667		0	false	2.376	0.594	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/125C	schematic	sustained_release	true	high	0.0026276			0.0026276	2.74499		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ss/2.970V/125C	extracted	sustained_release	true	high	0.00272242			0.00272242	2.71798		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/-40C	schematic	sustained_release	true	high	0.00232189			0.00232189	2.67564		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/-40C	extracted	reasserted	true	low	0.0152024	0.0152596	0.01623	0.016228	-0.0121451	0.0152596	2	true	2.376	0.594	dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/27C	schematic	sustained_release	true	high	0.00232519			0.00232519	2.71339		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/27C	extracted	sustained_release	true	high	0.00236292			0.00236292	2.66857		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/125C	schematic	sustained_release	true	high	0.00238671			0.00238671	2.75015		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	ff/2.970V/125C	extracted	sustained_release	true	high	0.00247946			0.00247946	2.71968		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/-40C	schematic	sustained_release	true	high	0.00180436			0.00180436	2.63828		0	false	2.376	0.594	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/-40C	extracted	no_release	true	low					-0.00367883		0	false	2.376	0.594	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/27C	schematic	sustained_release	true	high	0.00186416			0.00186416	2.68351		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/27C	extracted	sustained_release	true	high	0.00190924			0.00190924	2.63892		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/125C	schematic	sustained_release	true	high	0.00200242			0.00200242	2.72743		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	sf/2.970V/125C	extracted	sustained_release	true	high	0.00206474			0.00206474	2.6974		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/-40C	schematic	sustained_release	true	high	0.00358972			0.00358972	2.70032		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/-40C	extracted	sustained_release	true	high	0.00374804			0.00374804	2.64331		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/27C	schematic	sustained_release	true	high	0.00335794			0.00335794	2.73327		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/27C	extracted	sustained_release	true	high	0.0034935			0.0034935	2.69307		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/125C	schematic	sustained_release	true	high	0.00322872			0.00322872	2.76565		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-2p970/klt-pex.report.json	request-ramp-2p970	fs/2.970V/125C	extracted	sustained_release	true	high	0.0117285			0.0117285	2.73816		0	false	2.376	0.594	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/-40C	schematic	sustained_release	true	high	0.00276276			0.00276276	2.96978		0	false	2.64	0.66	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/-40C	extracted	sustained_release	true	high	0.00284026			0.00284026	2.89622		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/27C	schematic	sustained_release	true	high	0.00270377			0.00270377	3.01385		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/27C	extracted	sustained_release	true	high	0.00277009			0.00277009	2.96251		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/125C	schematic	sustained_release	true	high	0.00275149			0.00275149	3.05754		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	tt/3.300V/125C	extracted	sustained_release	true	high	0.00285156			0.00285156	3.02289		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/-40C	schematic	sustained_release	true	high	0.00294071			0.00294071	2.96645		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/-40C	extracted	no_release	true	low					0.000870896		0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/27C	schematic	sustained_release	true	high	0.00286188			0.00286188	3.01087		0	false	2.64	0.66	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/27C	extracted	sustained_release	true	high	0.00295285			0.00295285	2.96249		0	false	2.64	0.66	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/125C	schematic	sustained_release	true	high	0.00287087			0.00287087	3.05518		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ss/3.300V/125C	extracted	sustained_release	true	high	0.00297218			0.00297218	3.02257		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/-40C	schematic	sustained_release	true	high	0.00257605			0.00257605	2.97291		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/-40C	extracted	sustained_release	true	high	0.00265279			0.00265279	2.89514		0	false	2.64	0.66	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/27C	schematic	sustained_release	true	high	0.00257344			0.00257344	3.01669		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/27C	extracted	sustained_release	true	high	0.00260453			0.00260453	2.9623		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/125C	schematic	sustained_release	true	high	0.00261544			0.00261544	3.05977		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	ff/3.300V/125C	extracted	reasserted	true	low	0.0121892	0.0121912	0.0121912	0.0121892	1.21688e-05	0.0121912	1	false	2.64	0.66	
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/-40C	schematic	sustained_release	true	high	0.00200446			0.00200446	2.93792		0	false	2.64	0.66	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/-40C	extracted	no_release	true	low					-0.00204822		0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/27C	schematic	sustained_release	true	high	0.00206459			0.00206459	2.98835		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/27C	extracted	sustained_release	true	high	0.00213487			0.00213487	2.93462		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/125C	schematic	sustained_release	true	high	0.00219935			0.00219935	3.03809		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	sf/3.300V/125C	extracted	sustained_release	true	high	0.00227061			0.00227061	3.00206		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/-40C	schematic	sustained_release	true	high	0.0039668			0.0039668	2.99773		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/-40C	extracted	no_release	true	low					-0.00509222		0	false	2.64	0.66	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/27C	schematic	sustained_release	true	high	0.00368529			0.00368529	3.03658		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/27C	extracted	sustained_release	true	high	0.00383064			0.00383064	2.98744		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/125C	schematic	sustained_release	true	high	0.00352731			0.00352731	3.07511		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p300/klt-pex.report.json	request-ramp-3p300	fs/3.300V/125C	extracted	sustained_release	true	high	0.00367317			0.00367317	3.04177		0	false	2.64	0.66	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/-40C	schematic	sustained_release	true	high	0.00301276			0.00301276	3.26389		0	false	2.904	0.726	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/-40C	extracted	sustained_release	true	high	0.00309907			0.00309907	3.17586		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/27C	schematic	sustained_release	true	high	0.00294648			0.00294648	3.31497		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/27C	extracted	no_release	true	low					0.0117267		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/125C	schematic	sustained_release	true	high	0.00298599			0.00298599	3.36603		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	tt/3.630V/125C	extracted	sustained_release	true	high	0.00591841			0.00591841	3.32489		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/-40C	schematic	sustained_release	true	high	0.00319076			0.00319076	3.26137		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/-40C	extracted	sustained_release	true	high	0.00329218			0.00329218	3.17826		0	false	2.904	0.726	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/27C	schematic	sustained_release	true	high	0.00309643			0.00309643	3.3125		0	false	2.904	0.726	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/27C	extracted	no_release	true	low					0.00102096		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/125C	schematic	sustained_release	true	high	0.00309259			0.00309259	3.36397		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ss/3.630V/125C	extracted	sustained_release	true	high	0.00320345			0.00320345	3.32521		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/-40C	schematic	sustained_release	true	high	0.00280724			0.00280724	3.2663		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/-40C	extracted	no_release	true	low					-0.0142609		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/27C	schematic	sustained_release	true	high	0.00279347			0.00279347	3.31734		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/27C	extracted	sustained_release	true	high	0.00552748			0.00552748	3.25248		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/125C	schematic	sustained_release	true	high	0.00283442			0.00283442	3.36799		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	ff/3.630V/125C	extracted	no_release	true	low					-0.0349773		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/-40C	schematic	sustained_release	true	high	0.00219138			0.00219138	3.23267		0	false	2.904	0.726	measurement_absent;measurement_absent;dc_homotopy_recovery
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/-40C	extracted	no_release	true	low					-0.0139229		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/27C	schematic	sustained_release	true	high	0.00225143			0.00225143	3.28996		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/27C	extracted	sustained_release	true	high	0.00233028			0.00233028	3.22619		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/125C	schematic	sustained_release	true	high	0.00239047			0.00239047	3.34705		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	sf/3.630V/125C	extracted	reasserted	true	low	0.0125486	0.0125511	0.0125511	0.0125486	-0.00343437	0.0125511	1	false	2.904	0.726	
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/-40C	schematic	sustained_release	true	high	0.0043067			0.0043067	3.29176		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/-40C	extracted	no_release	true	low					-0.000814805		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/27C	schematic	sustained_release	true	high	0.00399873			0.00399873	3.33758		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/27C	extracted	no_release	true	low					0.0136865		0	false	2.904	0.726	measurement;measurement;measurement_absent;measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/125C	schematic	sustained_release	true	high	0.00381024			0.00381024	3.38337		0	false	2.904	0.726	measurement_absent;measurement_absent
+grid-3p630/klt-pex.report.json	request-ramp-3p630	fs/3.630V/125C	extracted	sustained_release	true	high	0.00396552			0.00396552	3.34363		0	false	2.904	0.726	measurement_absent;measurement_absent

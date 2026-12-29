@@ -1,0 +1,6 @@
+runner pid=2371390  name=ramp-2p970-ttn40c start 2026-12-26T23:57:35Z
+submit attempt 1 start 2026-12-26T23:57:35Z
+submit attempt 1 exit=1 2026-12-27T00:07:58Z
+submit attempt 2 start 2026-12-27T00:08:14Z
+submit attempt 2 exit=1 2026-12-27T00:18:40Z
+deadline/STOP reached before attempt 3 2026-12-27T00:18:57Z

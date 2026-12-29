@@ -13,10 +13,20 @@ Issue #530 adds the documents that parse as JSON but are not an object (``[]``,
 after saving the diagnostic it was about to lose, and the retry predicate accepted
 ``"corners"`` and ``["corners"]``.
 
+Issue #828: the retry/replay classifier and the grading walk share one corner-diagnostic
+check, so a report whose corners carry ``batch_poll_timeout`` stays outstanding even under
+a remote ``interrupted``, and a corner with a missing or null diagnostic list reads as
+empty on both paths.
+
+Issue #833: ``usable_report`` is the one read behind ``report_usable`` and ``report_interrupted``,
+which used to test one read of the file and classify a second -- so a report replaced between
+the two was judged on a document that never passed the test.
+
 Run: python3 -I sim/bin/test_sim_common_report_triage.py
 """
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
@@ -27,6 +37,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sim_common as sc  # noqa: E402
+from klt_fixture import into_receipt  # noqa: E402
 
 
 def _request(td: str, *, report: str | None = None, stderr: str | None = None) -> Path:
@@ -55,7 +66,7 @@ def _mock_submit(td: str, stdout: str, stderr: str = STDERR) -> tuple[Path, Path
     run_dir = Path(td) / "build"
     d = run_dir / "tt" / "r1"
     klt = subprocess.CompletedProcess(["klt", "sim"], 2, stdout=stdout, stderr=stderr)
-    with mock.patch.object(sc.subprocess, "run", return_value=klt) as run:
+    with mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(klt)) as run:
         with mock.patch.object(sc, "say"):  # the [submit]/[done] lines are noise here
             summary = sc.submit_prepared(d, "* netlist\n.end\n", {}, "msg", "label")
     if run.call_count != 1:
@@ -266,6 +277,144 @@ class NonObjectReportTest(unittest.TestCase):
             (d / "report.json").unlink()
             self.assertEqual(sc.load_request_report(d, run_dir, Path(td)), (None, sc.NOT_SUBMITTED))
             self.assertFalse(sc.report_usable(d / "report.json"))
+
+
+def _corner(*codes: str) -> dict:
+    """An error corner carrying one diagnostic per ``codes``."""
+    return {"status": "error", "diagnostics": [{"severity": "error", "code": code, "message": code} for code in codes]}
+
+
+class InterruptedPredicateTest(unittest.TestCase):
+    """Retry and replay (``report_dict_interrupted``) and grading (``body_corners_interrupted``) read one corner-diagnostic check
+    (issue #828).  They used to walk the corners separately, and only grading read a missing or null diagnostic list as empty:
+    the retry fallback raised ``TypeError`` on the same report."""
+
+    STATES = (None, "running", "interrupted", "SUCCEEDED")
+    SILENT = ({"status": "error"}, {"status": "error", "diagnostics": None}, {"status": "error", "diagnostics": []},
+              {"status": "error", "diagnostics": [None, "batch_job_interrupted"]})
+
+    @staticmethod
+    def _report(corners: list, state: str | None = None) -> dict:
+        rep = {"status": "error", "corners": corners}
+        if state is not None:
+            rep["environment"] = {"remote": {"job_id": "klt-sim-1", "state": state}}
+        return rep
+
+    def test_a_poll_timeout_on_every_corner_outranks_a_remote_interruption(self):
+        """An exhausted poll budget is not klt's word that the grace elapsed: the job is outstanding, so it is not submitted again."""
+        for corners in ([_corner("batch_poll_timeout")],
+                        [_corner("batch_poll_timeout", "batch_job_interrupted")] * 2,
+                        [_corner("batch_poll_timeout"), _corner("batch_job_interrupted", "batch_poll_timeout")]):
+            rep = self._report(corners, "interrupted")
+            with self.subTest(corners=corners):
+                self.assertTrue(sc.body_poll_timeout(rep))
+                self.assertFalse(sc.report_dict_interrupted(rep))
+                self.assertFalse(sc.body_corners_interrupted(rep) and not sc.body_poll_timeout(rep))  # the grading walk's reclaimed branch
+
+    def test_the_remote_state_rule_then_the_corner_only_rule_apply(self):
+        """Without the veto, a remote ``interrupted`` or every corner interrupted is retry-eligible; anything else is not."""
+        for rep, want in ((self._report([], "interrupted"), True),
+                          (self._report([_corner("batch_job_interrupted")]), True),
+                          (self._report([_corner("batch_job_interrupted")], "running"), True),
+                          (self._report([]), False),
+                          (self._report([_corner("batch_job_timeout")]), False),
+                          (self._report([_corner("batch_job_interrupted"), _corner("batch_job_timeout")]), False)):
+            with self.subTest(rep=rep):
+                self.assertEqual(sc.report_dict_interrupted(rep), want)
+        kinds = (_corner("batch_job_timeout"), _corner("batch_job_interrupted"), _corner("batch_poll_timeout"),
+                 _corner("batch_job_interrupted", "batch_poll_timeout")) + self.SILENT
+        for n in (0, 1, 2):
+            for corners in itertools.product(kinds, repeat=n):
+                for state in self.STATES:
+                    rep = self._report(list(corners), state)
+                    ruled = state == "interrupted" or sc.body_corners_interrupted(rep)
+                    with self.subTest(corners=corners, state=state):
+                        self.assertEqual(sc.report_dict_interrupted(rep), False if sc.body_poll_timeout(rep) else ruled)
+
+    def test_a_missing_or_null_diagnostic_list_is_empty_for_retry_and_grading_alike(self):
+        """Such a corner carries no interruption evidence and cannot itself make the job retry-eligible."""
+        for corner in self.SILENT:
+            for corners in ([corner], [_corner("batch_job_interrupted"), corner]):
+                rep = self._report(corners)
+                with self.subTest(corner=corner, corners=corners):
+                    self.assertFalse(sc.body_corners_interrupted(rep))
+                    self.assertEqual(sc.report_dict_interrupted(rep), sc.body_corners_interrupted(rep))
+            self.assertTrue(sc.report_dict_interrupted(self._report([corner], "interrupted")), corner)  # the remote-state rule needs no corner
+
+
+def _replaced_report(first: str, then: str):
+    """``Path.read_text`` handing out ``first`` once and ``then`` afterwards -- a report replaced between two reads -- as
+    ``(patch, reads)``: enter the patch; ``reads`` then lists every path read."""
+    reads: list = []
+
+    def read_text(self):
+        reads.append(self)
+        return first if len(reads) == 1 else then
+
+    return mock.patch.object(Path, "read_text", read_text), reads
+
+
+class UsableReportTest(unittest.TestCase):
+    """``usable_report`` returns the document ``report_usable`` accepts (issue #833); the predicates that classify a usable report
+    decide on that one document, never on a second read of the file."""
+
+    OLD_JOB = {"status": "error", "corners": [{"process": "tt", "status": "error", "diagnostics": [{"code": "batch_job_interrupted"}]}],
+               "environment": {"remote": {"job_id": "klt-sim-old", "state": "interrupted"}}}
+    NEW_ENVELOPE = {"error": {"code": "batch_no_capacity", "message": "fleet is full"}, "environment": {"remote": {"job_id": "klt-sim-new"}}}
+    DONE = {"status": "pass", "corners": [{"process": "tt", "status": "pass"}]}
+
+    def test_the_document_report_usable_accepts_is_returned_and_nothing_else_is(self):
+        cases = [(json.dumps(self.DONE), self.DONE), (json.dumps({"corners": []}), {"corners": []}), (json.dumps({"corners": "tt"}), {"corners": "tt"}),
+                 (json.dumps({"status": "fail"}), None), ("not json", None), ("{", None)]
+        cases += [(body, None) for body in NON_OBJECT_STDOUT]
+        for body, rep in cases:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as td:
+                rp = _request(td, report=body) / "report.json"
+                self.assertEqual(sc.usable_report(rp), rep)
+                self.assertEqual(sc.report_usable(rp), rep is not None)
+        with tempfile.TemporaryDirectory() as td:
+            rp = Path(td) / "never" / "report.json"
+            self.assertEqual((sc.usable_report(rp), sc.report_usable(rp)), (None, False))
+
+    def test_require_corner_result_wants_one_non_error_corner(self):
+        error = [{"status": "error", "diagnostics": [{"code": "batch_job_timeout"}]}]
+        for corners, rep in (([], None), (error, None), ([{"process": "tt"}], None), (["tt", None], None), ("tt", None),
+                             (error + self.DONE["corners"], {"status": "error", "corners": error + self.DONE["corners"]})):
+            with self.subTest(corners=corners), tempfile.TemporaryDirectory() as td:
+                rp = _request(td, report=json.dumps({"status": "error", "corners": corners})) / "report.json"
+                self.assertEqual(sc.usable_report(rp, require_corner_result=True), rep)
+                self.assertEqual(sc.report_usable(rp, require_corner_result=True), rep is not None)
+                self.assertIsNotNone(sc.usable_report(rp))  # the lenient rule is unchanged: ``corners`` is there
+
+    def test_a_file_that_cannot_be_read_is_unusable_not_an_exception(self):
+        """``is_file`` and then the read: a file that vanishes or cannot be opened in between is simply unusable."""
+        with tempfile.TemporaryDirectory() as td:
+            rp = _request(td, report=json.dumps(self.DONE)) / "report.json"
+            for gone in (OSError(2, "No such file or directory"), PermissionError(13, "Permission denied")):
+                with self.subTest(gone=gone), mock.patch.object(Path, "read_text", side_effect=gone):
+                    self.assertEqual((sc.usable_report(rp), sc.report_usable(rp), sc.report_interrupted(rp)), (None, False, False))
+            self.assertEqual(json.loads(rp.read_text()), self.DONE)
+
+    def test_report_interrupted_classifies_the_document_that_passed_the_usability_test(self):
+        """The replacement fixture of issue #833: a usable old-job report on the first read, a new-job envelope without corners on the
+        second.  The old predicate tested the first read and classified the second, so it read the envelope's (non-)interruption."""
+        quiet = {"corners": [], "environment": {"remote": {"job_id": "klt-sim-old", "state": "running"}}}
+        for first, then, want in ((self.OLD_JOB, self.NEW_ENVELOPE, True), (quiet, self.OLD_JOB, False), (self.OLD_JOB, self.OLD_JOB, True)):
+            with self.subTest(first=first, then=then), tempfile.TemporaryDirectory() as td:
+                rp = _request(td, report=json.dumps(first)) / "report.json"
+                patch, reads = _replaced_report(json.dumps(first), json.dumps(then))
+                with patch:
+                    self.assertEqual(sc.report_interrupted(rp), want)
+                self.assertEqual(reads, [rp])  # one read: the second document never took part
+
+    def test_an_unusable_report_is_not_interrupted_and_is_not_read_again(self):
+        for body, n in ((None, 0), ("not json", 1), ("[]", 1), (json.dumps(self.NEW_ENVELOPE), 1)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as td:
+                rp = _request(td, report=body) / "report.json"
+                patch, reads = _replaced_report(body or "", json.dumps(self.OLD_JOB))
+                with patch:
+                    self.assertFalse(sc.report_interrupted(rp))
+                self.assertEqual(reads, [rp] * n)
 
 
 class FleetJobFieldsTest(unittest.TestCase):

@@ -56,7 +56,7 @@ sys.path.insert(0, str(BIN))
 
 import evidence_store  # noqa: E402
 import sim_common as sc  # noqa: E402
-from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, load, make_pdk  # noqa: E402
+from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, into_receipt, load, make_pdk  # noqa: E402
 
 cr = sc.load_corner_run()
 
@@ -288,7 +288,7 @@ class SubmitDeckListTest(unittest.TestCase):
         """`(run mock, stdout buffer)` for one driven submit, read after the `with`."""
         printed = io.StringIO()
         with contextlib.ExitStack() as stack:
-            run = stack.enter_context(mock.patch.object(sc.subprocess, "run", return_value=proc))
+            run = stack.enter_context(mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(proc)))
             stack.enter_context(contextlib.redirect_stdout(printed))
             try:
                 got = sc.submit_deck_list(self.d, self.request, self.files, "msg", "label")
@@ -642,8 +642,8 @@ def drive(mod, argv: list[str], scratch: Scratch, *, streams=lambda i, uid: OP_S
     printed = io.StringIO()
     raised, rc = None, None
     with contextlib.ExitStack() as stack:
-        run = stack.enter_context(mock.patch.object(sc.subprocess, "run", side_effect=klt_factory(
-            scratch.out, streams, wave, unusable)))
+        run = stack.enter_context(mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(klt_factory(
+            scratch.out, streams, wave, unusable))))
         pre = stack.enter_context(mock.patch.object(evidence_store, "preflight_or_exit",
                                                       side_effect=preflight_refusal))
         sto = stack.enter_context(mock.patch.object(evidence_store, "store_or_exit", side_effect=store))

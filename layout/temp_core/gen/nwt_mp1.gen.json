@@ -80,8 +80,8 @@
       "the resolved contact count (2) leaves less than 0.3um between adjacent contacts along inner_width_um -- may violate the target PDK's minimum contact spacing rule",
       "the resolved contact count (2) leaves less than 0.3um between adjacent contacts along inner_height_um -- may violate the target PDK's minimum contact spacing rule"
     ],
-    "voltage_flavor": null,
-    "voltage_flavor_mark_present": false
+    "voltage_flavor": "hvi",
+    "voltage_flavor_mark_present": true
   },
   "warnings": [],
   "provenance": {

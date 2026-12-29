@@ -1,0 +1,82 @@
+{
+  "schema_version": 2,
+  "complete": true,
+  "extracted_netlist_sha256": "bd495bf599409bbf7cfeabfabc93ad67a6e7108621553cd31e6cd03df516e73f",
+  "testbenches": [
+    {
+      "label": "00-request-ramp-3p630-sf125c",
+      "request_sha256": "sha256:67e511b3e2211d3e0034d600beea756a92e4fc662eff8945c49f53d119a7de7d"
+    }
+  ],
+  "legs": [
+    {
+      "testbench": "00-request-ramp-3p630-sf125c",
+      "side": "schematic",
+      "sharded": false,
+      "attach": "klt-sim-501dc6777b12",
+      "unit_count": 1
+    },
+    {
+      "testbench": "00-request-ramp-3p630-sf125c",
+      "side": "extracted",
+      "sharded": false,
+      "attach": "klt-sim-9611260c1d91",
+      "unit_count": 1
+    }
+  ],
+  "request": {
+    "tie_declared_pins": false,
+    "layout": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-454/layout/temp_por_top/temp_por_top.gds",
+    "testbenches": [
+      "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-454/layout/temp_por_top/pex/records/20261226-022900-eb1de212/pextb-grid/request-ramp-3p630-sf125c.json"
+    ],
+    "measure_command": null,
+    "reference_netlist": null,
+    "measure_timeout_s": null,
+    "schematic_top": null,
+    "flatten_schematic": true,
+    "device_only_leg": false,
+    "extract_only": false,
+    "deck": "sky130",
+    "output": "/tmp/issue-454-reltol-grid-1226-r4b/ramp-3p630-sf125c.pex.spice",
+    "top": "temp_por_top",
+    "pdk": "sky130A",
+    "pdk_root": "/home/ubuntu/.ciel",
+    "outdir": "/tmp/issue-454-reltol-grid-1226-r4b/ramp-3p630-sf125c",
+    "backend": "batch",
+    "max_units_per_job": 1,
+    "max_concurrent_jobs": null,
+    "hosts": null,
+    "wait_for_capacity": 600.0,
+    "resume": null,
+    "deck_options": null,
+    "pins": "VDD,VSS,PTAT,CTAT,RESETn",
+    "rename_declared_pins": true,
+    "label_layers": null,
+    "tie_nets": null,
+    "device_models": null,
+    "critical_nets": null,
+    "critical_net_patterns": null,
+    "critical_net_all": false,
+    "critical_net_excludes": null,
+    "distributed_rc": false,
+    "resistance_graph": false,
+    "resistance_network": false,
+    "resistance_graph_r_cut": null,
+    "resistance_graph_max_terminals": null,
+    "resistance_graph_max_cells": null,
+    "resistance_graph_max_nodes": null,
+    "resistance_graph_max_edges": null,
+    "parasitic_variants": null,
+    "substrate_tie_ohms": null,
+    "mom_rlc_net": null,
+    "mom_rlc_resistance_ohm": null,
+    "mom_rlc_capacitance_ff": null,
+    "mom_rlc_inductance_nh": null,
+    "engine": "klayout",
+    "deck_file": null,
+    "deck_var": null,
+    "device_params": null,
+    "runset_timeout": null
+  }
+}

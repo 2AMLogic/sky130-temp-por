@@ -58,7 +58,7 @@ case "$1 $2" in
   "forge revert-safety") printf '%s\n' "${STUB_REVERT_OUT:-REVERT_SAFETY=1}"; exit "${STUB_REVERT_RC:-0}" ;;
   # Before #16709 / #16710 land, clap rejects the unknown subcommand with 2.
   "forge distinct-runtime-approvals") exit "${STUB_JUDGE_RC:-2}" ;;
-  "main-ci-watch register") exit "${STUB_WATCH_RC:-2}" ;;
+  "main-ci-watch register") [ -z "${STUB_WATCH_OUT-}" ] || printf '%s\n' "$STUB_WATCH_OUT"; exit "${STUB_WATCH_RC:-2}" ;;
 esac
 exit 2
 EOF
@@ -104,6 +104,26 @@ assert_eq WAIT "$(result "$out")" "no main-ci-watch verb -> WAIT"
 assert_contains "$(why "$out")" "#16710" "the reason names the missing revert watch"
 out=$(decide "$HEAD" STUB_JUDGE_RC=1)
 assert_eq WAIT "$(result "$out")" "one approval, or two on the same runtime -> WAIT"
+
+echo "--- a private seat refuses a protected merge by name (#16710) ---"
+# placed [VAR=value ...]: prints "RESULT|PLACEMENT" and the marker line, if any.
+placed() {
+    env STUB_LOG="$STUB_DIR/log" STUB_CHECKS="$GREEN_CHECKS" STUB_LIVE_HEAD="$HEAD" \
+        STUB_JUDGE_RC=0 STUB_WATCH_RC=0 "$@" PATH="$STUB_DIR:$PATH" \
+        bash -c "$(cat "$SRC")"'
+protected_merge_eval 7 "$0"; printf "%s|%s" "$PROTECTED_MERGE_RESULT" "$PROTECTED_MERGE_PLACEMENT"' "$HEAD"
+}
+REFUSED="LOOM-MAIN-CI-WATCH REFUSED pr=7 head=$HEAD reason=host_checkout_required"
+assert_eq "CHAMPION-HOST-CHECKOUT-REQUIRED pr=7 head=$HEAD
+WAIT|host_checkout_required" "$(placed STUB_WATCH_RC=3 STUB_WATCH_OUT="$REFUSED")" \
+    "the typed refusal waits, and names the placement"
+assert_eq "WAIT|" "$(placed STUB_WATCH_RC=1 STUB_WATCH_OUT="$REFUSED")" "another exit code is not a placement miss"
+assert_eq "WAIT|" "$(placed STUB_WATCH_RC=3)" "exit 3 without the line is not a placement miss"
+assert_eq "WAIT|" "$(placed STUB_WATCH_RC=3 STUB_WATCH_OUT="${REFUSED/$HEAD/$OTHER}")" \
+    "a refusal for another head is not this one's"
+assert_eq "WAIT|" "$(placed STUB_JUDGE_RC=1 STUB_WATCH_RC=3 STUB_WATCH_OUT="$REFUSED")" \
+    "missing evidence is an ordinary wait, asked before the watch"
+assert_eq "ADMIT|" "$(placed)" "a host checkout admits as before"
 
 echo "--- a permission increase is the one human class ---"
 out=$(decide "$HEAD" STUB_GRANT_RC=1 STUB_JUDGE_RC=2 STUB_WATCH_RC=2 \
@@ -166,6 +186,21 @@ assert_eq hold "$out" "a critical change with no established reversal is not adm
 out=$(bash -c 'if protected_merge_admits_critical x 7 2>/dev/null; then echo admit; else echo hold; fi')
 assert_eq hold "$out" "an older prompt without the function holds (the check-loop's elif)"
 
+# A batch pass shares one shell: PR 41's permission increase must not become PR 42's
+# disposition when PR 42's repository lookup fails.
+: >"$STUB_DIR/log"
+out=$(env -u EXPECTED_HEAD STUB_LOG="$STUB_DIR/log" STUB_GRANT_RC=1 \
+    STUB_GRANT_OUT=$'GRANT_WIDENING=1\nGRANT_WIDENING_REASON=x: token:contents: read -> write' \
+    PATH="$STUB_DIR:$PATH" bash -c "$(cat "$SRC")"'
+protected_merge_eval 41 "$0"; printf "%s\n" "$PROTECTED_MERGE_RESULT"
+git() { return 128; }
+if protected_merge_admits_critical package.json 42; then echo admit; else echo hold; fi
+printf "%s|%s|%s" "$PROTECTED_MERGE_RESULT" "$PROTECTED_MERGE_WHY" "$PROTECTED_MERGE_KEY"' "$HEAD")
+assert_eq $'OPERATOR\nhold\nWAIT|repository lookup failed|42@' "$out" \
+    "a failed lookup gives the second PR its own WAIT and reason, not the previous PR's"
+called "forge grant-widening 42" && fail "a failed lookup reads nothing for the PR" \
+    || pass "a failed lookup reads nothing for the PR"
+
 # ---------------------------------------------------------------------------
 # AC3: a previously held PR, driven through the REAL self-release block and the
 # REAL Step 3 block extracted from champion-pr-merge.md, against stubbed forge.
@@ -212,7 +247,7 @@ case "$1 $2" in
   "forge grant-widening") printf '%s\n' "${STUB_GRANT_OUT:-GRANT_WIDENING=0}"; exit "${STUB_GRANT_RC:-0}" ;;
   "forge revert-safety") printf '%s\n' "${STUB_REVERT_OUT:-REVERT_SAFETY=1}"; exit "${STUB_REVERT_RC:-0}" ;;
   "forge distinct-runtime-approvals") exit "${STUB_JUDGE_RC:-2}" ;;
-  "main-ci-watch register") exit "${STUB_WATCH_RC:-2}" ;;
+  "main-ci-watch register") [ -z "${STUB_WATCH_OUT-}" ] || printf '%s\n' "$STUB_WATCH_OUT"; exit "${STUB_WATCH_RC:-2}" ;;
   "park-record decision") exit 0 ;;
   "champion-hold classify") printf '%s\n' "${STUB_HOLD_OUT:-champion-hold pr=7 state=clear head=x}"; exit 0 ;;
   "forge merge-queue")
@@ -314,6 +349,11 @@ assert_contains "$hout" "CHAMPION-HOLD-SKIP pr=7" "a still-standing hold is hono
 called "merge-pr.sh" && fail "a still-held PR is not merged" || pass "a still-held PR is not merged"
 called "merge-queue step" && fail "a still-held PR is not enqueued" || pass "a still-held PR is not enqueued"
 
+# (d) A private seat keeps the hold and leaves the marker that places the next step.
+out=$(release STUB_WATCH_RC=3 STUB_WATCH_OUT="$REFUSED")
+assert_eq true "$(field "$out" BLOCKED)" "a private seat's refusal keeps the PR held"
+assert_eq state=waiting "$(field "$out" NOTE)" "and records the waiting state the dispatcher places by"
+
 echo "--- call sites ---"
 assert_doc_contains "$CHAMPION_MD" 'protected_merge_eval "$PR_NUMBER" "$(jq -r '"'"'.headRefOid'"'"' <<<"$PR_JSON")"' \
     "the kept-set branch of Self-release asks the safeguards"
@@ -331,6 +371,9 @@ assert_doc_contains "$CHAMPION_MD" 'kept set, protected-merge `ADMIT` (#16712)' 
 # The kept set still never self-releases on confidence.
 assert_doc_contains "$CHAMPION_MD" "A kept-set PR is never self-released at any confidence" \
     "self-release still never reaches the kept set"
+# champion-reference.md leaves release and re-arm to the hold's state machine.
+assert_doc_contains "$PROMPT_DIR/champion-reference.md" '"The state machine" alone decides' \
+    "champion-reference.md defers critical-file release to the state machine"
 
 echo
 echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed"

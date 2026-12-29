@@ -20,9 +20,8 @@ Item 3 is [`drc.json`](layout/temp_por_top/drc.json) `clean`. Item 4 is
 [`lvs.json`](layout/temp_por_top/lvs.json) `match` (154/154 devices, 71/71
 nets) with the native-Vt `XMASSIST` included and no exclusion (the top was
 re-rendered from the current leaf streams at the klt `0.9.2` pin in #453
-and at the layout pin `ae519b7923a1` in #643); the
-compare is flavour-blind until the 5 V devices' `hvi` marker can be drawn
-(klayout-tools#6025). Item 11
+and at the layout pin `ae519b7923a1` in #643); it
+compares MOS flavour since the 5 V devices' `hvi` marker was drawn in #467. Item 11
 (structural power delivery) is `met`: [`erc.json`](layout/temp_por_top/erc.json)
 is clean against the block-specific supply spec (#260). Items 5 to 8 are unmet.
 `spec/` is partially ratified: DR-003 finalized the operating-temperature
@@ -102,9 +101,8 @@ remaining target rows stay open, and `layout/` has the
 assembled `temp_por_top` block, with clean DRC and a full-block LVS match
 (154/154 devices) that includes the native startup-assist device
 (`XMASSIST`, #97) with no exclusion since the #453 re-render (the top was
-re-rendered again at the layout pin `ae519b7923a1` in #643; the compare
-stays flavour-blind until the `hvi` marker can
-be drawn, klayout-tools#6025). Its
+re-rendered again at the layout pin `ae519b7923a1` in #643, and in #467 with
+the 5 V devices' `hvi` marker, so the compare covers MOS flavour). Its
 ERC is clean against the block-specific supply spec (#260), so structural
 power-delivery item 11 is `met`; the signoff report renders 7/11 T1 items met
 (`manifests/signoff-report.json`). The `bias_core` assembly (clean DRC,

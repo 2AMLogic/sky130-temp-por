@@ -73,8 +73,14 @@
     "                    them. The other leaf streams (bias_core_mirror_amp,",
     "                    bias_core_passives, bias_core_settle_flag,",
     "                    bias_core_startup, por_comparator,",
-    "                    por_output_chain) were not regenerated and still",
-    "                    record the build that produced them."
+    "                    por_output_chain) were not regenerated then.",
+    "                    #467 re-rendered five of those six at this same pin",
+    "                    (all but bias_core_passives), and temp_core, to draw",
+    "                    the 5 V hvi marker, and re-composed bias_core and",
+    "                    temp_por_top from them. The pin did not move. Only",
+    "                    bias_core_passives still records an older build: it",
+    "                    has no transistors, and re-rendering it at this pin",
+    "                    moves the resistor ends bias_core lands on."
   ],
   "variant": "sky130A",
   "open_pdks_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",

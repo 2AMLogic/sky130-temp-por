@@ -1,6 +1,6 @@
 {
   "layout": {
-    "netlist": "bias_core.spice",
+    "file": "bias_core.gds",
     "deck": "sky130"
   },
   "reference": {
@@ -9,6 +9,7 @@
     "deck": "sky130"
   },
   "options": {
+    "compare_mos_flavour": true,
     "compare_parameters": {
       "pnp": [
         "NE"

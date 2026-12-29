@@ -13,6 +13,8 @@ tests pin the properties that keep the derived document honest:
   * an excluded draw is counted as a failure (`failed_unmeasurable`), never
     dropped and never parked in `errored`, which `klt yield` would remove from
     the yield denominator and so overstate the yield;
+  * `source_corners` names the origins of the valid draws alone, first seen
+    first: an excluded draw is a failure, never a population;
   * the limit is the one-sided 2.97 V reference DR-004 section 2b names, and
     no `target_yield` is ever invented for an unratified row;
   * the run-level `provenance` carries the campaign's own seed, the per-request
@@ -25,13 +27,17 @@ A second class pins the three committed artifacts to each other: the committed
 `samples.json` must rebuild byte-for-byte from the committed record, and the
 committed `report.json` (written by the pinned `klt yield`, which these tests
 do not run) must agree with the record on every count and with the builder on
-the limit.  Stdlib only: no SPICE, no PDK, no fleet, no klt, nothing written.
+the limit.  It also runs the builder's documented `python3 -I ... --check`
+command, which imports the shared draw traversal without the script directory
+on `sys.path`.  Stdlib only: no SPICE, no PDK, no fleet, no klt, nothing
+written.
 
 Run: python3 -I manifests/yield/test_build_por_thresholds_vup_samples.py
 """
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -41,6 +47,8 @@ sys.path.insert(0, str(HERE))
 import build_por_thresholds_vup_samples as b  # noqa: E402
 
 REPORT = b.OUT_DIR / "report.json"
+CHECK_COMMAND = [sys.executable, "-I",
+                 "manifests/yield/build_por_thresholds_vup_samples.py", "--check"]
 
 
 def sample(i, vup, valid=True, reason=None, process="tt", temp=-40):
@@ -98,6 +106,29 @@ class SampleSet(unittest.TestCase):
         rec = record([corner("tt", -40, [sample(0, 2.6), sample(1, None)])])
         with self.assertRaises(ValueError):
             b.build(rec)
+
+    def test_an_excluded_draw_names_no_source_corner_and_valid_ones_keep_first_seen_order(self):
+        stray = {**sample(1, None, valid=False, reason="no_transition"),
+                 "corner_id": "ss_mm/3.630V/-40C/mc0"}
+        other = {**sample(2, 2.7), "corner_id": "ff_mm/3.630V/-40C/mc0"}
+        rec = record([corner("tt", -40, [sample(0, 2.6), stray, other, sample(3, 2.8)])])
+        m = b.build(rec)["measurements"][0]
+        self.assertEqual(m["samples"], [2.6, 2.7, 2.8])
+        self.assertEqual(m["failed_unmeasurable"], 1)
+        self.assertEqual(m["source_corners"], ["tt_mm/3.630V/-40C", "ff_mm/3.630V/-40C"])
+
+    def test_only_the_records_exact_valid_flag_makes_a_sample(self):
+        flagged = {**sample(2, 2.8, process="ss"), "valid": 1}
+        rec = record([corner("tt", -40, [sample(0, 2.6), sample(1, 2.7), flagged])])
+        m = b.build(rec)["measurements"][0]
+        self.assertEqual(m["samples"], [2.6, 2.7])
+        self.assertEqual(m["failed_unmeasurable"], 1)
+        self.assertEqual(m["source_corners"], ["tt_mm/3.630V/-40C"])
+
+    def test_a_valid_draw_whose_vup_is_a_boolean_or_a_string_is_refused(self):
+        for vup in (True, False, "2.7"):
+            with self.subTest(vup=vup), self.assertRaises(ValueError):
+                b.build(record([corner("tt", -40, [sample(0, 2.6), sample(1, vup)])]))
 
     def test_a_corner_with_no_valid_draw_is_refused(self):
         rec = record([corner("tt", -40, [sample(0, None, valid=False,
@@ -169,6 +200,10 @@ class CommittedEvidence(unittest.TestCase):
 
     def test_the_committed_sample_set_rebuilds_byte_for_byte(self):
         self.assertEqual((b.OUT).read_text(), b.render(self.doc))
+
+    def test_the_documented_isolated_check_command_passes(self):
+        run = subprocess.run(CHECK_COMMAND, cwd=b.REPO, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_one_measurement_per_corner_with_every_valid_draw(self):
         ms = self.report["measurements"]

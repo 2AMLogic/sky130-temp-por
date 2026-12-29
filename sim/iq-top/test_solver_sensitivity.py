@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import copy
 import argparse
+import difflib
 import errno
+import gzip
 import shutil
 import subprocess
 import hashlib
@@ -32,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import iq_checker as qc  # noqa: E402
 import run_iq_campaign as rc  # noqa: E402
 import run_iq_sensitivity as rs  # noqa: E402
+from test_campaign_isolation import NZ, assert_cited_trace, cited_times, citing_wave  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 SNAP = next((rc.HERE / "netlist-snapshots").glob("20261009-191705-df85523")) / "iq-total.netlist.spice"
@@ -58,7 +61,10 @@ def pt(status, i=None, **kw):
 
 class VariantSelection(unittest.TestCase):
     def test_manifest_declares_baseline_e12_controls_and_followup_variant(self):
-        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50", "physical-start"])
+        self.assertEqual(rs.variant_names(MAN), ["baseline", "trtol7", "reltol2e-4", "trtol20", "trap50", "physical-start",
+                                                 "physical-start-trtol50", "physical-start-trtol20", "ramp-tenth", "release-fine"])
+        pair = rs.sens(MAN)["physical_start_pair"]
+        self.assertEqual((pair["grid_variants"], pair["diagnostics"]), (["physical-start-trtol50", "physical-start-trtol20"], ["ramp-tenth", "release-fine"]))
         self.assertEqual(rs.sens(MAN)["followup_619"]["new_variants"], ["baseline", "trap50"])
         self.assertEqual(rs.sens(MAN)["variants"]["trap50"]["options"], "method=trap trtol=50")
         self.assertIsNone(rs.sens(MAN)["variants"]["baseline"]["options"])
@@ -92,7 +98,7 @@ class VariantSelection(unittest.TestCase):
 
     def test_decks_differ_between_variants_and_request_does_not(self):
         head = original_head()
-        decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)}
+        decks = {n: rs.build_variant_netlist(head, n, MAN) for n in rs.variant_names(MAN)[:6]}
         self.assertEqual(len(set(decks.values())), len(decks))
         self.assertEqual(len({rs.sha256(d) for d in decks.values()}), len(decks))
         req = rs.build_variant_request(MAN)
@@ -269,6 +275,30 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(check["source"], "rawfile")
         self.assertAlmostEqual(check["independent_neg_ibvdd_mean_a"], 20.1e-6, places=12)
         self.assertEqual(check["rendered_ua"], "20.100")
+
+    def test_the_stored_trace_keeps_the_nodes_and_samples_the_record_cites(self):
+        """Issue #821: the trace `record` stages holds every node and the exact exit sample each of its points cites, from a waveform JSON and from a rawfile klt left unconverted."""
+        self.start_pair()
+        d = self.rd / "baseline/split-tt" / rs.STATE / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        json_cid, raw_cid = "tt_27c_3.30v", "tt_27c_2.97v"
+        waves = {json_cid: citing_wave(rs.STATE, 3.3), raw_cid: citing_wave(rs.STATE, 2.97)}
+        wp, rawp = self.root / "cited.json", self.root / "cited.raw"
+        wp.write_text(json.dumps({"variables": [{"name": k} for k in waves[json_cid]], "points": list(zip(*waves[json_cid].values()))}))
+        rc.sim_common.write_raw_fixture(rawp, waves[raw_cid])
+        for c in rep["corners"]:
+            cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if cid in waves:
+                c["artifacts"] = {"waveform": str(wp)} if cid == json_cid else {"raw": str(rawp)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        traces = json.loads(gzip.decompress((self.root / "stage" / rc.SLUG / rec["record_id"] / "baseline.traces.json.gz").read_bytes()))[rs.STATE]
+        for cid, wave in waves.items():
+            with self.subTest(cid):
+                assert_cited_trace(self, traces[cid], rec["points"]["baseline"][cid])
+                self.assertEqual(traces[cid]["time_s"][-1], wave["time"][-1])
+                self.assertEqual(cited_times(rec["points"]["baseline"][cid]), [(NZ, wave["time"][300], 5.0)])
+        self.assertEqual(rec["points"]["baseline"][raw_cid]["graded_from"], "rawfile-stream")
 
     def test_each_split_is_dated_by_its_own_submit_not_the_campaign_start(self):
         ticks = iter(range(100))
@@ -1052,6 +1082,43 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual(check["status"], "ok")
         self.assertFalse(check["corner_id"].startswith("tt_"))
 
+    def check_staging(self, d, tag, others):
+        """Record once per outcome of the request in ``d``; the staged files must be ``others`` (untouched requests) plus this one's."""
+        good = json.dumps({**json.loads((d / "report.json").read_text()), "log": f"{self.rd}/klt.log"})
+        refusal = json.dumps({"error": {"code": "batch_no_capacity", "message": f"full: {self.rd}/job, /home/worker/spool"}}) + "\n"
+        report_out = {f"{tag}.klt-report.json": rc.scrub(good, self.rd).encode()}
+        stderr_out = {f"{tag}.klt.stderr": refusal.replace(str(self.rd), "<build>").replace("/home/worker", "<home>").encode()}
+        self.assertIn(b'"<build>/klt.log"', report_out[f"{tag}.klt-report.json"])
+        for case, report, stderr, expected in (
+                ("report, blank stderr", good, " \n", report_out),
+                ("report, no stderr", good, None, report_out),
+                ("report and stderr", good, refusal, report_out | stderr_out),
+                ("zero-byte report, refusal", "", refusal, stderr_out),
+                ("no report, refusal", None, refusal, stderr_out),
+                ("zero-byte report, blank stderr", "", "\n", {}),
+                ("neither", None, None, {})):
+            with self.subTest(case):
+                for name, text in (("report.json", report), ("klt.stderr", stderr)):
+                    (d / name).unlink(missing_ok=True)
+                    if text is not None:
+                        (d / name).write_text(text)
+                for out in ("records", "stage", "netlist-snapshots"):  # each case records afresh
+                    shutil.rmtree(self.root / out, ignore_errors=True)
+                self.record()
+                staged, = (self.root / "stage" / rc.SLUG).iterdir()
+                got = {p.name: p.read_bytes() for p in staged.iterdir() if not p.name.endswith(".traces.json.gz")}
+                self.assertEqual({n: b for n, b in got.items() if n not in others}, expected)
+                self.assertEqual(set(got) - set(expected), others)
+
+    def test_a_whole_grid_request_stages_its_report_and_refusal_under_the_variant_tag(self):
+        self.start_pair(split=False)
+        self.check_staging(self.rd / "trap50" / rs.STATE / self.tag, "trap50", {"baseline.klt-report.json"})
+
+    def test_a_process_split_stages_its_report_and_refusal_under_the_split_tag(self):
+        self.start_pair()
+        others = {f"{n}.split-{p}.klt-report.json" for n in ("baseline", "trap50") for p in MAN["corners"]["process"]}
+        self.check_staging(self.rd / "trap50/split-ss" / rs.STATE / self.tag, "trap50.split-ss", others - {"trap50.split-ss.klt-report.json"})
+
 
     def prepare_physical_start(self, raw_cid=None, raw_wave=None):
         """Run the 18-corner physical-start campaign against fixtures; `raw_cid` keeps that corner as a rawfile only."""
@@ -1164,6 +1231,25 @@ class SplitCampaign(unittest.TestCase):
         self.assertIn("Re-covered evidence (issue #679)", text)
         self.assertIn("no live equivalence check", text)
 
+    def test_physical_start_traces_keep_what_every_pair_cites(self):
+        """Issue #821 with `.ic` nodes: each pair's staged trace holds the nodes and samples its `onset` / `initial_sample` cite.
+        The rawfile corner's node leaves the bounds at 10 ms, in neither the head nor the settling windows of the reduced waveform."""
+        leaving = [0.5] * 20 + [5.0] * 41
+        control_traces = self.prepare_physical_start(raw_cid="tt_27c_3.30v", raw_wave=lambda w: {**w, NZ: leaving})
+        with patch.object(rs, "e12c_traces", return_value=(control_traces, "fixture", None)):
+            record = self.record()
+        traces = json.loads(gzip.decompress((self.root / "stage" / rc.SLUG / record["record_id"] / f"{rs.PHYSICAL_START}.traces.json.gz").read_bytes()))[rs.STATE]
+        self.assertEqual(sorted(set(record["pairs"]) - traces.keys()), ["fs_27c_3.30v"])  # only the corner without a waveform has none
+        for cid, pair in record["pairs"].items():
+            if cid in traces:
+                with self.subTest(cid):
+                    assert_cited_trace(self, traces[cid], pair["fresh"])
+        raw = record["pairs"]["tt_27c_3.30v"]["fresh"]
+        when = qc.synth(rs.STATE, 3.3, n=61)["time"][20]
+        self.assertEqual((raw["graded_from"], cited_times(raw)), ("rawfile-stream", [(NZ, when, 5.0)]))
+        self.assertEqual(traces["tt_27c_3.30v"][NZ][traces["tt_27c_3.30v"]["time_s"].index(when)], 5.0)
+        self.assertNotIn("initial_sample", raw)
+
     def test_raw_equivalence_statement_follows_the_measured_match_count(self):
         none = rs.raw_equivalence_statement({"raw_equivalence": None})
         self.assertIn("no live equivalence check", none)
@@ -1233,6 +1319,546 @@ class SplitCampaign(unittest.TestCase):
         self.assertEqual((request["corners"]["temperature_c"], request["batch"]["capacity_wait_s"]), ([27], 600))
 
 
+    def fake_submit_rated(self, name, rate, run_dir, deck, req, label, points, on_locked=None):
+        if on_locked is not None:
+            on_locked()
+        d = run_dir / name / rc.sim_common.rate_tag(rate)  # a variant with its own rate files under that rate
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "netlist.spice").write_text(deck)
+        (d / "request.json").write_text(json.dumps(req))
+        corners = [{"process": p, "temperature_c": t, "supply_v": {"vset": v}, "status": "ok",
+                    "artifacts": {"waveform": str(self.root / f"wave-{v}.json")}}
+                   for p in req["corners"]["process"] for t in req["corners"]["temperature_c"]
+                   for v in req["corners"]["supply_v"]["vset"]]
+        (d / "report.json").write_text(json.dumps({"status": "ok", "corners": corners}))
+        return {"status": "ok"}
+
+    PAIR_FLAGS = ("--variant", "physical-start-trtol50", "--variant", "physical-start-trtol20",
+                  "--variant", "ramp-tenth", "--variant", "release-fine")
+
+    def use_e12c_head(self):
+        control = rs.physical_start_control(MAN)
+        deck = (rc.REPO_ROOT / control["links"]["netlist_snapshots"] / "baseline.netlist.spice").read_text()
+        self.head.return_value = deck[deck.index("** klt-netlist-inputs"):deck.index("\n* temp_por_top -- generated")]
+        return deck
+
+    def test_the_pair_and_its_diagnostics_verify_against_e12c_before_any_submit(self):
+        self.use_e12c_head()
+        self.submit.side_effect = self.fake_submit_rated
+        self.run_campaign(*self.PAIR_FLAGS, "--split-process", "--wait-for-capacity", "600")
+        self.assertEqual(self.submit.call_count, 12)
+        calls = {c.args[0]: c for c in self.submit.call_args_list}
+        snapshot = rc.REPO_ROOT / rs.physical_start_control(MAN)["links"]["netlist_snapshots"]
+        started = json.loads((RECORDS / "20261226-032515-eb1de212-solver-sensitivity.json").read_text())
+        gear = calls[f"physical-start-trtol50/split-tt/{rs.STATE}"].args[3]
+        # setting A is the 18-corner diagnostic's deck byte for byte, now over all three temperatures
+        self.assertEqual(rs.sha256(gear), started["provenance"]["hashes"]["physical-start/split-tt"]["deck_sha256"])
+        for pr in MAN["corners"]["process"]:
+            a = calls[f"physical-start-trtol50/split-{pr}/{rs.STATE}"]
+            b = calls[f"physical-start-trtol20/split-{pr}/{rs.STATE}"]
+            self.assertEqual(a.args[3], gear)
+            self.assertEqual([ln for ln in difflib.unified_diff(gear.splitlines(), b.args[3].splitlines(), lineterm="", n=0)
+                              if ln[:1] in "+-" and not ln.startswith(("+++", "---"))],
+                             ["-.options method=gear trtol=50", "+.options method=gear trtol=20"])
+            original = json.loads((snapshot / f"baseline.split-{pr}.request.json").read_text())
+            self.assertEqual((a.args[4], b.args[4]), (original, original))  # the normal stimulus, analysis and corners
+        ramp = calls[f"ramp-tenth/split-ff/{rs.STATE}"]
+        fine = calls[f"release-fine/split-tt/{rs.STATE}"]
+        self.assertEqual(ramp.args[3].replace(".param rate=1000\n", ".param rate=10000\n"), gear)
+        self.assertEqual(fine.args[3], gear)
+        self.assertEqual(ramp.args[4]["corners"], {"process": ["ff"], "temperature_c": [-40], "supply_v": {"vset": [3.63]}})
+        self.assertEqual(fine.args[4]["corners"], {"process": ["tt"], "temperature_c": [27], "supply_v": {"vset": [3.3]}})
+        self.assertEqual((ramp.args[4]["analysis"]["args"], fine.args[4]["analysis"]["args"]), ("1u 0.03 0 1e-05", "1u 0.03 0 1e-07"))
+        self.assertIn("save_vectors", fine.args[4]["options"])
+        self.assertEqual((ramp.args[1], fine.args[1]), (1000, 10000))
+        meta = json.loads(self.meta_path.read_text())
+        self.assertEqual(meta["variant_rates"], {"physical-start-trtol50": 10000, "physical-start-trtol20": 10000,
+                                                 "ramp-tenth": 1000, "release-fine": 10000})
+        self.assertEqual(len(meta["hashes"]), 12)
+        self.assertTrue((self.rd / "ramp-tenth" / "split-ff" / rs.STATE / "r1000" / "report.json").is_file())
+
+    def test_onset_tracking_reads_supply_time_and_an_absent_departure(self):
+        def point(node, t, vdd):
+            return {"status": "non-physical-branch", "i_total_a": 1e-5, "initial_sample": {
+                "first_later_excursion": {"node": node, "time_s": t, "v": -1.0}, "first_later_excursion_vdd_v": vdd,
+                "first_exits": {node: {"time_s": t, "v": -1.0, "vdd_v": vdd}},
+                "checked_nodes": ["v(ptat)", "v(xdut.xtemp.nz)"]}}
+        control = point("v(ptat)", 8e-5, 0.8)
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8e-4, 0.8))["verdict"], "tracks-supply")
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 8.2e-5, 0.08))["verdict"], "tracks-time")
+        self.assertEqual(rs.onset_tracking(control, point("v(ptat)", 3e-4, 0.3))["verdict"], "mixed")
+        gone = rs.onset_tracking(control, point("v(xdut.xtemp.nz)", 5e-3, 3.63))
+        self.assertEqual((gone["verdict"], gone["control_node_departs_in_diagnostic"]), ("open", False))
+        self.assertEqual(rs.onset_tracking(control, {"status": "ok"})["verdict"], "open")
+        self.assertEqual(rs.onset_tracking(None, control)["verdict"], "open")
+        unseen = point("v(ctat)", 5e-3, 3.63)
+        unseen["initial_sample"]["checked_nodes"] = ["v(ctat)"]
+        self.assertIsNone(rs.onset_tracking(control, unseen)["control_node_departs_in_diagnostic"])
+        no_vdd = rs.onset_tracking(control, point("v(ptat)", 8e-4, None))
+        self.assertEqual(no_vdd["verdict"], "open")
+
+    def test_an_initialized_grid_setting_refuses_a_whole_grid_submit_or_another_wait(self):
+        self.use_e12c_head()
+        for n, (flags, message) in enumerate([(["--split-process", "--wait-for-capacity", "599"], "requires --wait-for-capacity 600"),
+                                              (["--wait-for-capacity", "600"], "pass --split-process")]):
+            with self.subTest(flags=flags):
+                self.submit.reset_mock()
+                with self.assertRaisesRegex(SystemExit, message):
+                    rs.main(["run", "--run-id", f"refused-{n}", "--allow-dirty", "--jobs", "1", "--variant", "physical-start-trtol50", *flags])
+                self.submit.assert_not_called()
+
+
+    def pair_wave(self, cid, vf, rate, variant, nodes, saved):
+        """A physical-start synthetic landing on a 10 us grid: every node starts at 0 V, VDD ramps at ``rate``."""
+        n = 3001
+        w = {k: v for k, v in qc.synth(rs.STATE, vf, n=n).items() if k != "time"}
+        w["time"] = [1e-5 * k for k in range(n)]
+        w["v(vdd)"] = [min(vf, rate * x) for x in w["time"]]
+        w["v(vsetn)"] = [vf] * n
+        w["v(resetn)"] = [(vf if v >= 2.6 else 0.0) for v in w["v(vdd)"]]
+        for name in [*saved, *nodes, *rs.variant_spec(MAN, variant).get("save_vectors", [])]:
+            w.setdefault(name, [0.0] * n)
+        for name, y in w.items():
+            if qc.is_node(name) and name != "v(vsetn)":
+                y[0] = 0.0
+        if cid == "ff_-40c_3.63v" and variant in ("physical-start-trtol50", "ramp-tenth"):
+            k = 8 if rate == 10000 else 80  # v(ptat) departs at VDD = 0.80 V under either rate
+            w["v(ptat)"][k:] = [-1.0] * (n - k)
+        if cid == "tt_27c_3.30v" and variant in ("physical-start-trtol50", "release-fine"):
+            w["v(xdut.xtemp.nb)"][270:] = [4.9] * (n - 270)  # runs away at the release edge
+        return w
+
+    def prepare_pair(self):
+        """Run the pair and its diagnostics against fixtures, then give every corner a graded synthetic waveform."""
+        deck = self.use_e12c_head()
+        # every synthetic waveform is on the 10 us grid; 300,000 samples for release-fine's 0.1 us would be test cost only
+        self.coarse = patch.object(rs, "variant_tmax", lambda man, variant: man["measurement"]["tmax_s"])
+        self.coarse.start()
+        self.addCleanup(patch.stopall)
+        self.submit.side_effect = self.fake_submit_rated
+        self.run_campaign(*self.PAIR_FLAGS, "--split-process", "--wait-for-capacity", "600")
+        spec = rs.sens(MAN)["variants"]["physical-start-trtol50"]
+        nodes = rs.ic_nodes(MAN, "physical-start-trtol50")
+        saved = [name for line in deck.splitlines() if line.startswith(".save ") for name in line.split()[1:] if name.startswith("v(")]
+        control = rs.physical_start_control(MAN)
+        for variant in ("physical-start-trtol50", "physical-start-trtol20", "ramp-tenth", "release-fine"):
+            for pr in rs.forced_processes(MAN, variant) or MAN["corners"]["process"]:
+                split = self.rd / variant / f"split-{pr}" / rs.STATE / rs.variant_tag(MAN, variant)
+                report = json.loads((split / "report.json").read_text())
+                report["environment"] = {"remote": {"worker_environment": {"pdk": control["requests"]["baseline"]["split_by_process"][pr]["runner_pdk"]},
+                                                     "job_id": f"{variant}-{pr}"}}
+                report.update(status="ok", corner_count=len(report["corners"]))
+                log = split / "ngspice.log"
+                log.write_text("ngspice-47 done")
+                for corner in report["corners"]:
+                    supply = corner["supply_v"]["vset"]
+                    cid = rc.corner_id(pr, corner["temperature_c"], supply)
+                    wave = self.pair_wave(cid, supply, rs.variant_rate(MAN, variant), variant, nodes, saved)
+                    path = split / f"{cid}.json"
+                    path.write_text(json.dumps({"variables": [{"name": k} for k in wave], "points": list(zip(*wave.values()))}))
+                    corner["artifacts"] = {"waveform": str(path), "log": str(log)}
+                (split / "report.json").write_text(json.dumps(report))
+        return spec
+
+    def test_record_reconciles_each_setting_and_joins_each_diagnostic_to_its_control(self):
+        self.prepare_pair()
+        record = self.record()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        self.assertEqual((record["variants"][:2], record["fresh_variants"]), ([a, b], [a, b]))
+        grid = record["comparison"]["summary"]["fresh_reconciliation"]["per_setting"]
+        self.assertEqual((grid[a]["ok"], grid[b]["ok"], grid[a]["expected"]), (43, 45, 45))
+        self.assertEqual(grid[a]["ungraded"], [])
+        self.assertIsNone(record["comparison"]["summary"]["fresh_maximum"])  # 43 of 45 under setting A: nothing is released
+        self.assertNotIn("fresh_input_errors", record["comparison"]["summary"])  # decks and requests verified against E12c
+        self.assertEqual(sorted(record["diagnostics"]), ["ramp-tenth", "release-fine"])
+        ramp = record["diagnostics"]["ramp-tenth"]
+        self.assertEqual((ramp["control_variant"], ramp["control_present"], ramp["changed_inputs"]["rate_v_per_s"]), (a, True, 1000))
+        pair = ramp["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(pair["comparison_errors"], [])
+        self.assertEqual((pair["control"]["status"], pair["diagnostic"]["status"]), ("non-physical-branch", "non-physical-branch"))
+        tracking = pair["onset_tracking"]
+        self.assertEqual((tracking["verdict"], tracking["time_ratio"], tracking["vdd_ratio"]), ("tracks-supply", 10.0, 1.0))
+        self.assertEqual((tracking["control"]["time_s"], tracking["control"]["vdd_v"]), (8e-5, 0.8))
+        self.assertEqual((tracking["diagnostic"]["time_s"], tracking["diagnostic"]["vdd_v"]), (8e-4, 0.8))
+        self.assertEqual(pair["sign_units_check"]["status"], "non-physical-branch")  # the independent -i(BVDD) check ran
+        fine = record["diagnostics"]["release-fine"]
+        self.assertEqual(fine["pairs"]["tt_27c_3.30v"]["onset_tracking"], None)
+        text = rs.render_md(record)
+        self.assertIn("## Changed-stimulus diagnostics (issue #619)", text)
+        self.assertIn("**tracks-supply**", text)
+        self.assertIn("the node runaway persists under the diagnostic's inputs", text)
+        self.assertIn("| physical-start-trtol50 |", text)
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        self.assertTrue({"physical-start-trtol50.traces.json.gz", "ramp-tenth.traces.json.gz", "release-fine.traces.json.gz"} <= {p.name for p in staged.iterdir()})
+        snapshots, = (self.root / "netlist-snapshots").iterdir()
+        self.assertTrue({"ramp-tenth.netlist.spice", "ramp-tenth.split-ff.request.json", "release-fine.split-tt.request.json",
+                         "physical-start-trtol20.netlist.spice"} <= {p.name for p in snapshots.iterdir()})
+        with gzip.open(staged / "physical-start-trtol50.traces.json.gz", "rt") as fh:
+            traces = json.load(fh)
+        self.assertEqual(traces[rs.STATE]["ff_-40c_3.63v"]["dense_window_s"], [0, 0.004])
+        self.assertEqual(set(traces[rs.STATE]["ff_-40c_3.63v"]["time_s"]),
+                         {1e-5 * i for i in set(range(0, 3001, 7)) | set(range(0, 401)) | {3000}})  # the stride, plus every sample to 4 ms
+        self.assertNotIn("dense_window_s", traces[rs.STATE]["ss_125c_2.97v"])
+        self.assertEqual(set(record["points"]), {a, b})  # a diagnostic is never a grid column
+        rep = record["physical_start_replicate"]  # setting A against the 18-corner record, by corner ID
+        self.assertEqual((rep["variant"], rep["record"], len(rep["same_deck"]), all(rep["same_deck"].values())),
+                         (a, "20261226-032515-eb1de212-solver-sensitivity", 5, True))
+        self.assertEqual((len(rep["prior_ok"]), len(rep["now_ok"]), rep["ok_sets_identical"]), (12, 16, False))
+        self.assertIn("Same-deck replicate", text)
+
+
+    def test_a_campaign_submitted_before_the_pair_has_no_same_deck_replicate(self):
+        archived = rc.HERE / "netlist-snapshots" / "20261204-085238-5366e271-solver-sensitivity" / "experiment.json"
+        man = json.loads(archived.read_text())
+        self.assertNotIn("physical_start_pair", man["solver_sensitivity"])
+        self.assertIsNone(rs.physical_start_replicate({"baseline": {"points": {}}}, {}, man, 0.01))
+
+    def test_diagnostic_jobs_replay_from_the_record_and_from_the_run_at_their_own_rate(self):
+        self.prepare_pair()
+        record = self.record()
+        path = self.root / "records" / f"{record['record_id']}.json"
+        snap = self.root / "netlist-snapshots" / record["record_id"]  # where this temporary campaign put them
+        record["links"].update(netlist_snapshots=str(snap), manifest=str(snap / "experiment.json"))
+        path.write_text(json.dumps(record))
+        attached = []
+        def fake_attach(d, job_id, **_kw):
+            attached.append((d.parts[-3], d.name, job_id))
+            (d / "report.json").write_text(json.dumps({"status": "ok", "corners": []}))
+            return {"job_id": job_id, "exit": 0, "status": "ok"}
+        tag = rs.sim_common.rate_tag(1000)
+        with patch.object(rs.sim_common, "attach_submitted", side_effect=fake_attach):
+            for run_id, source in (("from-record", ["--from-record", str(path)]), ("from-run", ["--from-run", str(self.rd)])):
+                attached.clear()
+                self.assertEqual(rs.main(["assemble", *source, "--variant", "ramp-tenth", "--run-id", run_id]), 0)
+                self.assertEqual(attached, [("split-ff", tag, "ramp-tenth-ff")], run_id)
+                self.assertTrue((self.root / run_id / "ramp-tenth" / "split-ff" / rs.STATE / tag / "request.json").is_file())
+
+    def test_a_diagnostic_conclusion_is_withheld_when_either_input_fails_verification(self):
+        self.prepare_pair()
+        for variant, proc in (("physical-start-trtol50", "ff"), ("physical-start-trtol50", "tt")):
+            deck = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / "netlist.spice"
+            deck.write_text(deck.read_text() + "* changed after submission\n")
+        record = self.record()
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertTrue(any("physical-start-trtol50/split-ff" in e for e in ramp["comparison_errors"]))
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        self.assertIsNotNone(ramp["control"]["first_departure"])  # the observation is kept
+        text = rs.render_md(record)
+        self.assertNotIn("**tracks-supply**", text)
+        self.assertNotIn("persists under the diagnostic's inputs", text)
+        self.assertIn("an input failed verification or an observation is missing, so the question stays open", text)
+
+    def drop_vector(self, variant, proc, cid, name):
+        split = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant)
+        path = split / f"{cid}.json"
+        wave = json.loads(path.read_text())
+        k = [v["name"] for v in wave["variables"]].index(name)
+        del wave["variables"][k]
+        wave["points"] = [row[:k] + row[k + 1:] for row in wave["points"]]
+        path.write_text(json.dumps(wave))
+
+    def test_a_missing_observation_keeps_the_comparison_open_and_the_grid_results(self):
+        self.prepare_pair()
+        self.drop_vector("release-fine", "tt", "tt_27c_3.30v", "v(xdut.xtemp.nb)")  # the control's failing node
+        self.drop_vector("ramp-tenth", "ff", "ff_-40c_3.63v", "v(vdd)")
+        record = self.record()
+        fine = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertTrue(any("v(xdut.xtemp.nb)" in e for e in fine["comparison_errors"]), fine["comparison_errors"])
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertTrue(any("v(vdd)" in e for e in ramp["comparison_errors"]), ramp["comparison_errors"])
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        text = rs.render_md(record)
+        self.assertNotIn("does not reproduce under", text)
+        self.assertEqual(len(record["points"]["physical-start-trtol50"]), 45)
+
+    def test_a_grid_point_missing_a_saved_vector_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        self.drop_vector(a, "ff", "ff_-40c_3.63v", "v(ptat)")  # the two failing nodes of the fixture
+        self.drop_vector(a, "tt", "tt_27c_3.30v", "v(xdut.xtemp.nb)")
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_reconciliation"]["per_setting"][a]["ok"], 45)  # the measurements are kept
+        self.assertIsNone(summary["fresh_maximum"])
+        errors = summary["fresh_input_errors"]
+        self.assertEqual([e.partition(":")[0] for e in errors], [f"{a}/tt_27c_3.30v", f"{a}/ff_-40c_3.63v"])
+        self.assertIn("v(xdut.xtemp.nb)", errors[0])
+        self.assertIn("v(ptat)", errors[1])
+
+    def test_a_diagnostic_on_another_executed_pdk_than_its_control_stays_open(self):
+        self.prepare_pair()
+        for variant, proc in (("ramp-tenth", "ff"), ("release-fine", "tt")):
+            path = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / "report.json"
+            report = json.loads(path.read_text())
+            pdk = report["environment"]["remote"]["worker_environment"]["pdk"]
+            report["environment"]["remote"]["worker_environment"]["pdk"] = {**pdk, "stamp_sha256": "0" * 64}
+            path.write_text(json.dumps(report))
+        record = self.record()
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        fine = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertTrue(any(e.startswith("ramp-tenth/split-ff: executed PDK stamp") for e in ramp["comparison_errors"]))
+        self.assertTrue(any(e.startswith("release-fine/split-tt: executed PDK stamp") for e in fine["comparison_errors"]))
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+        self.assertNotIn("persists under", rs.render_md(record))
+
+    def edit_wave(self, variant, proc, cid, edit):
+        path = self.rd / variant / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, variant) / f"{cid}.json"
+        wave = json.loads(path.read_text())
+        names = [v["name"] for v in wave["variables"]]
+        names, rows = edit(names, wave["points"])
+        path.write_text(json.dumps({"variables": [{"name": k} for k in names], "points": rows}))
+
+    def test_one_fleet_job_cannot_stand_for_two_splits(self):
+        self.prepare_pair()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        src, dst = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in (b, a))
+        report = json.loads(dst.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(src.read_text())["environment"]["remote"]["job_id"]
+        dst.write_text(json.dumps(report))
+        record = self.record()
+        errors = record["comparison"]["summary"]["fresh_input_errors"]
+        self.assertTrue(any(e.startswith(f"{a}/split-ff: fleet job") for e in errors), errors)
+        ramp = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(ramp["onset_tracking"]["verdict"], "open")
+
+    def share_the_ramp_job_with_the_grid(self) -> Path:
+        """Both grids agree at all 45 IDs, but setting A's ff split claims ramp-tenth's ff job; returns the ramp report."""
+        self.prepare_pair()
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        for proc, cid in (("tt", "tt_27c_3.30v"), ("ff", "ff_-40c_3.63v")):  # setting A's two runaways, replaced by B's waves
+            src, dst = (self.rd / v / f"split-{proc}" / rs.STATE / rs.variant_tag(MAN, v) / f"{cid}.json" for v in (b, a))
+            dst.write_text(src.read_text())
+        ramp, grid = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in ("ramp-tenth", a))
+        report = json.loads(grid.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(ramp.read_text())["environment"]["remote"]["job_id"]
+        grid.write_text(json.dumps(report))
+        return ramp
+
+    def assert_shared_job_withholds_the_maximum(self, record):
+        summary = record["comparison"]["summary"]
+        self.assertEqual(summary["fresh_corners_agree"], 45)
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertEqual(summary["fresh_input_errors"], [
+            "physical-start-trtol50/split-ff: fleet job ramp-tenth-ff is also reported by ramp-tenth/split-ff"])
+
+    def test_a_job_shared_with_a_diagnostic_that_has_no_waveform_releases_no_maximum(self):
+        ramp = self.share_the_ramp_job_with_the_grid()
+        report = json.loads(ramp.read_text())
+        for corner in report["corners"]:
+            del corner["artifacts"]["waveform"]
+        ramp.write_text(json.dumps(report))
+        self.assert_shared_job_withholds_the_maximum(self.record())
+
+    def test_a_job_shared_with_an_unselected_diagnostic_releases_no_maximum(self):
+        self.share_the_ramp_job_with_the_grid()
+        self.assert_shared_job_withholds_the_maximum(
+            self.record("--variant", "physical-start-trtol50", "--variant", "physical-start-trtol20"))
+
+    def test_a_diagnostic_without_a_waveform_under_its_own_job_leaves_the_grid_maximum(self):
+        ramp = self.share_the_ramp_job_with_the_grid()
+        a = "physical-start-trtol50"
+        grid = self.rd / a / "split-ff" / rs.STATE / rs.variant_tag(MAN, a) / "report.json"
+        report = json.loads(grid.read_text())
+        report["environment"]["remote"]["job_id"] = f"{a}-ff"
+        grid.write_text(json.dumps(report))
+        report = json.loads(ramp.read_text())
+        for corner in report["corners"]:
+            del corner["artifacts"]["waveform"]
+        ramp.write_text(json.dumps(report))
+        summary = self.record()["comparison"]["summary"]
+        self.assertIsNotNone(summary["fresh_maximum"])
+        self.assertNotIn("fresh_input_errors", summary)
+
+    def test_a_hole_in_a_measurement_window_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        self.edit_wave(a, "ss", "ss_125c_2.97v", lambda names, rows: (names, [r for r in rows if not 0.025 <= r[names.index("time")] < 0.02997]))
+        errors = self.record()["comparison"]["summary"]["fresh_input_errors"]
+        self.assertTrue(any(e.startswith(f"{a}/ss_125c_2.97v: measurement windows not covered") for e in errors), errors)
+
+    def test_events_after_a_sampling_gap_are_not_dated(self):
+        self.prepare_pair()
+        self.edit_wave("ramp-tenth", "ff", "ff_-40c_3.63v", lambda names, rows: (names, [r for r in rows if not 0 < r[names.index("time")] < 0.004]))
+        pair = self.record()["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertEqual(pair["onset_tracking"]["verdict"], "open")
+        self.assertIsNone(pair["diagnostic"]["first_departure"])
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertTrue(any("sampling gap" in e for e in pair["comparison_errors"]), pair["comparison_errors"])
+
+    def test_a_diagnostic_job_shared_with_the_grid_releases_no_maximum(self):
+        self.prepare_pair()
+        a = "physical-start-trtol50"
+        src, dst = (self.rd / v / "split-ff" / rs.STATE / rs.variant_tag(MAN, v) / "report.json" for v in ("ramp-tenth", a))
+        report = json.loads(dst.read_text())
+        report["environment"]["remote"]["job_id"] = json.loads(src.read_text())["environment"]["remote"]["job_id"]
+        dst.write_text(json.dumps(report))
+        summary = self.record()["comparison"]["summary"]
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertTrue(any(e.startswith(f"{a}/split-ff: fleet job") for e in summary["fresh_input_errors"]), summary["fresh_input_errors"])
+
+    def test_a_coarsely_sampled_fine_step_run_leaves_its_comparison_open(self):
+        self.prepare_pair()
+        self.coarse.stop()
+        record = self.record()
+        pair = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertTrue(any("sampling gap" in e for e in pair["comparison_errors"]), pair["comparison_errors"])
+        self.assertNotIn("the node runaway persists", rs.render_md(record))
+
+    def test_the_fine_step_run_is_held_to_its_own_timestep(self):
+        self.assertEqual((rs.variant_tmax(MAN, "release-fine"), rs.variant_tmax(MAN, "ramp-tenth")), (1e-7, 1e-5))
+        t = [0.0, 1e-7, 1e-5]
+        wave = {"time": t, "v(vdd)": [0.0, 1.0, 1.0], "v(resetn)": [0.0, 0.0, 1.0]}
+        obs = rs.qc.startup_observation(wave, MAN, [], [], 1.0, 1e-7)
+        self.assertEqual((obs["resetn_release_s"], obs["sampling_gap_s"]), (None, [1e-7, 1e-5]))
+        point = {"status": "ok", "initial_sample": obs, "window_uncovered_s": 1e-5}
+        self.assertIn("measurement windows not covered", rs.missing_vectors(point))
+
+    def test_a_gap_that_withholds_no_date_still_leaves_a_departure_unknown(self):
+        t = [0.0, 1e-5, 2e-5, 1e-3]
+        wave = {"time": t, "v(vdd)": [0.0, 1.0, 1.0, 1.0], "v(resetn)": [0.0, 1.0, 1.0, 1.0], "v(ptat)": [0.0] * 4}
+        obs = rs.qc.startup_observation(wave, MAN, [], [], 1.0, 1e-5)
+        self.assertEqual((obs["resetn_release_s"], obs["sampling_gap_s"]), (1e-5, [2e-5, 1e-3]))
+        self.assertIsNone(rs.node_departs(obs, "v(ptat)"))
+
+    def test_no_release_edge_conclusion_without_a_release(self):
+        self.prepare_pair()
+
+        def held(names, rows):
+            rst, nb = names.index("v(resetn)"), names.index("v(xdut.xtemp.nb)")
+            for row in rows:
+                row[rst] = row[nb] = 0.0
+            return names, rows
+
+        self.edit_wave("release-fine", "tt", "tt_27c_3.30v", held)
+        text = rs.render_md(self.record())
+        self.assertIn("no RESETn release was witnessed in the diagnostic, so the release-edge question stays open", text)
+        self.assertNotIn("does not reproduce under the diagnostic's inputs", text)
+
+    def test_nodes_departing_together_are_compared_as_a_set(self):
+        self.prepare_pair()
+
+        def together(swap):
+            def edit(names, rows):
+                p, nb = names.index("v(ptat)"), names.index("v(xdut.xtemp.nb)")
+                for row in rows:
+                    row[nb] = row[p]
+                if swap:
+                    names[p], names[nb] = names[nb], names[p]
+                    for row in rows:
+                        row[p], row[nb] = row[nb], row[p]
+                return names, rows
+            return edit
+
+        self.edit_wave("physical-start-trtol50", "ff", "ff_-40c_3.63v", together(False))
+        self.edit_wave("ramp-tenth", "ff", "ff_-40c_3.63v", together(True))
+        tracking = self.record()["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]["onset_tracking"]
+        self.assertEqual(tracking["verdict"], "tracks-supply")
+
+    def test_persistence_follows_the_node_bounds_and_not_the_current(self):
+        control = {"status": "non-physical-branch", "i_total_a": -6e-3, "trailing_out_of_bounds": ["v(xdut.xtemp.nb)"],
+                   "resetn_release_s": 2.7e-3}
+        current = "settled total supply current -2e-05 A <= 0"
+        fine = {"status": "non-physical-branch", "i_total_a": -2e-5, "trailing_out_of_bounds": [],
+                "nonphysical_reasons": [current], "resetn_release_s": 2.7e-3}
+        text = rs.persistence_verdict("tt_27c_3.30v", control, fine)
+        self.assertIn("node runaway does not reproduce", text)
+        self.assertIn(f"fails on current: {current}", text)
+
+    def test_departures_at_zero_supply_are_recorded_with_an_undefined_ratio(self):
+        self.prepare_pair()
+        for variant in ("physical-start-trtol50", "ramp-tenth"):
+            path = self.rd / variant / "split-ff" / rs.STATE / rs.variant_tag(MAN, variant) / "ff_-40c_3.63v.json"
+            wave = json.loads(path.read_text())
+            names = [v["name"] for v in wave["variables"]]
+            t, vdd, ptat = (names.index(n) for n in ("time", "v(vdd)", "v(ptat)"))
+            for row in wave["points"]:
+                if row[t] <= 1e-4:
+                    row[vdd] = 0.0
+                row[ptat] = -1.0 if row[t] >= 7.9e-5 else 0.0
+            path.write_text(json.dumps(wave))
+        record = self.record()
+        tracking = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]["onset_tracking"]
+        self.assertEqual((tracking["vdd_ratio"], tracking["control"]["vdd_v"], tracking["diagnostic"]["vdd_v"]), (None, 0.0, 0.0))
+        self.assertIn("VDD ratio undefined", rs.render_md(record))
+
+    def test_the_pair_releases_no_maximum_across_different_executed_pdks(self):
+        def requests(stamp):
+            job = {"runner_pdk": {"stamp_scope": "executed", "models_staged": False, "variant": "sky130A",
+                                  "stamp_scheme": "s", "stamp_sha256": stamp}}
+            return {"requests": {"split_by_process": {"tt": job, "ss": job}}}
+        a, b = "physical-start-trtol50", "physical-start-trtol20"
+        self.assertEqual(rs.pair_pdk_errors(MAN, {a: requests("x"), b: requests("x")}), [])
+        other = requests("x")
+        other["requests"]["split_by_process"]["ss"] = {"runner_pdk": {**other["requests"]["split_by_process"]["ss"]["runner_pdk"],
+                                                                      "stamp_sha256": "y"}}
+        errors = rs.pair_pdk_errors(MAN, {a: requests("x"), b: other})
+        self.assertEqual([e.partition(":")[0] for e in errors], [f"{b}/split-ss"])
+        errors = rs.pair_pdk_errors(MAN, {a: requests("x"), b: {"requests": {"split_by_process": {"ss": {}}}}})
+        self.assertEqual(errors, [f"{b}/split-ss: no executed PDK stamp"])
+
+    def test_a_node_channel_only_the_other_setting_observed_releases_no_maximum(self):
+        self.prepare_pair()
+        for variant in ("physical-start-trtol50", "physical-start-trtol20"):
+            for path in (self.rd / variant).glob(f"split-*/{rs.STATE}/{rs.variant_tag(MAN, variant)}/[fst][fst]_*.json"):
+                wave = json.loads(path.read_text())
+                if variant.endswith("20") or path.stem != "ss_125c_2.97v":  # a `save all` channel, absent at one point
+                    wave["variables"].append({"name": "v(xdut.xtemp.internal)"})
+                    wave["points"] = [[*row, 0.0] for row in wave["points"]]
+                    path.write_text(json.dumps(wave))
+        record = self.record()
+        summary = record["comparison"]["summary"]
+        self.assertIsNone(summary["fresh_maximum"])
+        self.assertEqual(summary["fresh_input_errors"], [
+            "physical-start-trtol50/ss_125c_2.97v: node voltages observed elsewhere in the pair but not here: v(xdut.xtemp.internal)"])
+
+    def test_a_waveform_that_starts_after_the_events_dates_neither_and_leaves_the_onset_open(self):
+        self.prepare_pair()
+        split = self.rd / "ramp-tenth" / "split-ff" / rs.STATE / rs.variant_tag(MAN, "ramp-tenth")
+        path = split / "ff_-40c_3.63v.json"
+        wave = json.loads(path.read_text())
+        t = [v["name"] for v in wave["variables"]].index("time")
+        wave["points"] = [row for row in wave["points"] if row[t] >= 0.004]
+        path.write_text(json.dumps(wave))
+        record = self.record()
+        pair = record["diagnostics"]["ramp-tenth"]["pairs"]["ff_-40c_3.63v"]
+        self.assertIsNone(pair["diagnostic"]["first_departure"])
+        self.assertIsNone(pair["diagnostic"]["resetn_release_s"])
+        self.assertEqual(pair["diagnostic"]["status"], "non-physical-branch")  # the landing is kept
+        self.assertEqual(pair["onset_tracking"]["verdict"], "open")
+        self.assertTrue(any("startup interval missing" in e for e in pair["comparison_errors"]))
+
+    def test_only_an_observed_transition_dates_a_release(self):
+        wave = {"time": [0.0, 1.0, 2.0], "v(resetn)": [3.3, 0.0, 3.3]}
+        self.assertIsNone(qc.release_time(wave, 3.3))
+        self.assertEqual(qc.release_time({**wave, "v(resetn)": [0.0, 0.0, 3.3]}, 3.3), 2.0)
+
+    def test_the_trace_keeps_the_resetn_release_crossing_outside_the_dense_window(self):
+        self.prepare_pair()
+        record = self.record()
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        for variant, pairs in (("ramp-tenth", record["diagnostics"]["ramp-tenth"]["pairs"]),):
+            release = pairs["ff_-40c_3.63v"]["diagnostic"]["resetn_release_s"]
+            with gzip.open(staged / f"{variant}.traces.json.gz", "rt") as fh:
+                trace = json.load(fh)[rs.STATE]["ff_-40c_3.63v"]
+            k = trace["time_s"].index(release)
+            self.assertAlmostEqual(release - trace["time_s"][k - 1], 1e-5)
+            self.assertLess(trace["v(resetn)"][k - 1], 0.5 * 3.63)
+            self.assertGreaterEqual(trace["v(resetn)"][k], 0.5 * 3.63)
+
+    def test_a_run_without_a_waveform_claims_no_source_and_no_kept_window(self):
+        self.prepare_pair()
+        split = self.rd / "release-fine" / "split-tt" / rs.STATE / rs.variant_tag(MAN, "release-fine")
+        (split / "report.json").write_text("")
+        record = self.record()
+        pair = record["diagnostics"]["release-fine"]["pairs"]["tt_27c_3.30v"]
+        self.assertIsNone(pair["diagnostic"]["graded_from"])
+        self.assertEqual((pair["diagnostic"]["evidence_window"]["source"], pair["diagnostic"]["evidence_window"]["samples_kept"]), (None, 0))
+        cov = pair["control"]["evidence_window"]
+        self.assertEqual((cov["source"], cov["samples_kept"]), ("waveform json", cov["samples_in_window"]))
+        self.assertIn("diagnostic window: no waveform was read; nothing is kept.", rs.render_md(record))
+
+
 class RawfileGrading(unittest.TestCase):
     """grade_raw() is grade(load_wave(json)) of the same samples, for a rawfile klt left unconverted."""
 
@@ -1257,6 +1883,25 @@ class RawfileGrading(unittest.TestCase):
         if prov["raw_sha256"] is not None:  # None when the stream stopped at the first invalid sample
             self.assertEqual(prov["raw_sha256"], hashlib.sha256(raw.read_bytes()).hexdigest())
         return want, got
+
+    def test_the_evidence_window_is_read_from_the_rawfile_the_reduction_dropped(self):
+        t = [1e-6 * i for i in range(4001)]
+        wave = {"time": t, "v(vdd)": [x * 100 for x in t]}
+        raw, _ = self.pair(wave)
+        got, n = qc.raw_window(raw, 0.0024, 0.0034, 20000)
+        want = [x for x in t if 0.0024 <= x <= 0.0034]
+        self.assertEqual((n, got["time"]), (len(want), want))
+        self.assertEqual(qc.merge_waves({"time": [0.0, want[0]], "v(vdd)": [0.0, got["v(vdd)"][0]]}, got)["time"], [0.0, *want])
+        few, n = qc.raw_window(raw, 0.0024, 0.0034, 100)
+        self.assertEqual((n, few["time"][0], few["time"][-1]), (len(want), want[0], want[-1]))
+        self.assertLessEqual(len(few["time"]), 101)
+
+    def test_a_capped_window_is_strided_over_its_whole_span(self):
+        t = [float(i) for i in range(1000)]
+        kept = rc.thin_uniform({"time": t}, [], n=2, dense=(100.0, 899.0), dense_max=100)["time_s"]
+        inside = [x for x in kept if 100 <= x <= 899]
+        self.assertLessEqual(len(inside), 103)  # the cap, the window's last sample and the uniform stride's points
+        self.assertEqual((inside[0], inside[-1]), (100.0, 899.0))
 
     def test_every_selftest_case_grades_the_same_from_the_rawfile(self):
         for name, wave, state, vf, want in qc.selftest_cases(MAN):
@@ -1323,6 +1968,32 @@ class RawfileGrading(unittest.TestCase):
         self.assertEqual(t[-1], wave["time"][-1])
         self.assertEqual(t[0], 0.0)
         self.assertEqual(t, wave["time"][:qc.RAW_HEAD] + [x for x in wave["time"] if x >= pw[0]])
+
+    def test_reduced_waveform_holds_the_whole_row_at_each_dated_exit_and_no_other(self):
+        """Issue #821: the row `onset.first_exit` dates is in the reduced waveform, whole (before the settling windows it used to be thinned away); a node that never entered the bounds adds none."""
+        trim = "v(xdut.xtemp.ptat_trim)"
+        t = qc.synth(rs.STATE, 3.3)["time"]
+        k = next(i for i, x in enumerate(t) if x >= 0.0029)
+        k2 = len(t) // 2
+        departed = qc.synth(rs.STATE, 3.3)
+        departed[trim] = [0.5 if i < k else 5.0 for i in range(len(t))]
+        returns = qc.synth(rs.STATE, 3.3)
+        returns[trim] = [(-1.0 if i == 0 else 0.5) if i < k2 else 4.4 for i in range(len(t))]
+        born = qc.synth(rs.STATE, 3.3)
+        born[trim] = [-7119.7] * len(t)
+        pw = MAN["measurement"]["prev_window_s"]
+        for name, w, k_exit in (("departs before the windows", departed, k), ("returns inside, departs again", returns, k2)):
+            raw, _ = self.pair(w)
+            reduced = {}
+            g = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+            self.assertEqual(reduced["time"], t[:qc.RAW_HEAD] + [t[k_exit]] + [x for x in t if x >= pw[0]], name)
+            self.assertEqual({c: reduced[c][qc.RAW_HEAD] for c in reduced}, {c: w[c][k_exit] for c in w}, name)
+            self.assertEqual(g["onset"]["first_exit"], {"node": trim, "t_s": t[k_exit], "v": w[trim][k_exit]}, name)
+        raw, _ = self.pair(born)
+        reduced = {}
+        g = qc.grade_raw(raw, rs.STATE, 3.3, MAN, reduced=reduced)
+        self.assertEqual(reduced["time"], t[:qc.RAW_HEAD] + [x for x in t if x >= pw[0]])
+        self.assertEqual((g["onset"]["first_exit"], g["onset"]["never_inside_bounds"]), (None, [trim]))
 
     def test_samples_clustered_in_the_settling_windows_keep_bounded_rows_and_the_same_grade(self):
         pw = MAN["measurement"]["prev_window_s"]
@@ -2467,147 +3138,11 @@ class AssembledRecovery(unittest.TestCase):
         pred["variant_sources"] = {"trtol7": {"run_id": run_id, "started_utc": "2026-12-19T20:00:00Z"}}
         self.pred_path.write_text(json.dumps(pred))
 
-    def test_an_older_record_and_the_run_it_names_replay_once(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        for mode in ("combined", "incremental"):
-            with self.subTest(mode=mode):
-                run = f"leg-{mode}"
-                if mode == "combined":
-                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
-                else:
-                    self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(self.pred_path), *self.SEL]), 0)
-                    self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, "--from-run", str(moved), *self.SEL]), 0)
-                req, _, history, _ = self.fs_state(run)
-                self.assertEqual(history, ["refusal A"])
-                self.assertIn("refusal B", req["outcome"])
-
     def test_an_older_record_is_not_matched_to_a_run_it_does_not_name(self):
         pair, _ = self.refused_pair("klt.stderr")
         self.legacy_record("some-other-run")
         self.assertEqual(rs.main(["assemble", "--run-id", "other", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL]), 0)
         self.assertEqual(self.fs_state("other")[2].count("refusal A"), 2)  # no provenance, so no claim they are one event
-
-    def test_an_overlap_that_cannot_be_told_apart_is_refused_not_counted(self):
-        pair, d = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")  # the record holds refusal A once
-        (d / "attempt2").mkdir()
-        for n in ("report.json", "klt.stderr"):
-            (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice
-        with self.assertRaises(SystemExit) as ctx:
-            rs.main(["assemble", "--run-id", "amb", "--from-record", str(self.pred_path), "--from-run", str(pair), *self.SEL])
-        self.assertIn("cannot be told", str(ctx.exception))
-
-    def assemble_orders(self, run, record, runs):
-        """Import ``record`` and the run(s) it names in each order a user can: together, run then record, record then run then record again."""
-        add = lambda *a: self.assertEqual(rs.main(["assemble", "--add", "--run-id", run, *a, *self.SEL]), 0)
-        frm = [x for r in runs for x in ("--from-run", str(r))]
-        if run.endswith("together"):
-            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *frm, *self.SEL]), 0)
-        elif run.endswith("run-first"):
-            self.assertEqual(rs.main(["assemble", "--run-id", run, *frm, *self.SEL]), 0)
-            add("--from-record", str(record))
-        else:  # record, then the run, then the same record replayed
-            self.assertEqual(rs.main(["assemble", "--run-id", run, "--from-record", str(record), *self.SEL]), 0)
-            add(*frm)
-            add("--from-record", str(record))
-
-    def test_replaying_a_partial_assembled_run_keeps_the_record_to_run_mapping(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        self.assertEqual(rs.main(["assemble", "--run-id", "rp-direct", "--from-record", str(self.pred_path), "--from-run", str(moved), *self.SEL]), 0)
-        # the record alone, then that partial directory replayed into a fresh run, then the run the record names
-        self.assertEqual(rs.main(["assemble", "--run-id", "rp-first", "--from-record", str(self.pred_path), *self.SEL]), 0)
-        self.assertEqual(rs.main(["assemble", "--run-id", "rp-replay", "--from-run", str(self.build / "rp-first"), *self.SEL]), 0)
-        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "rp-replay", "--from-run", str(moved), *self.SEL]), 0)
-        for run in ("rp-direct", "rp-replay"):
-            req, _, history, _ = self.fs_state(run)
-            self.assertEqual(history, ["refusal A"], run)
-            self.assertIn("refusal B", req["outcome"])
-        a, b = (json.loads((self.build / r / "run.json").read_text())["assembled"]["legacy_runs"] for r in ("rp-direct", "rp-replay"))
-        self.assertEqual(a, b)
-
-    def test_a_partial_assembled_run_and_its_source_count_each_refusal_once_in_every_route(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        self.assertEqual(rs.main(["assemble", "--run-id", "partial", "--from-record", str(self.pred_path), *self.SEL]), 0)
-        partial = self.build / "partial"
-        # the record made from that partial run carries its record-to-run mapping, as `record` writes it (`recovery.assembled`)
-        res = rs.analyze_variant("trtol7", partial, json.loads(self.manifest), {})
-        rec = json.loads(self.pred_path.read_text())
-        rec["record_id"] = "rec-of-partial"
-        rec["requests"]["trtol7"]["split_by_process"] = {"fs": res["requests"]["split_by_process"]["fs"]}
-        rec["recovery"] = {"assembled": self.meta("partial")["assembled"]}
-        rec_path = self.root / "rec-of-partial.json"
-        rec_path.write_text(json.dumps(rec))
-        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
-        routes = {
-            "partial-then-source": lambda run: [["assemble", "--run-id", run, *frm(partial, moved), *self.SEL]],
-            "source-then-partial": lambda run: [["assemble", "--run-id", run, *frm(moved, partial), *self.SEL]],
-            "partial-then-add-source": lambda run: [["assemble", "--run-id", run, *frm(partial), *self.SEL],
-                                                    ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
-            "record-of-partial-with-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *frm(moved), *self.SEL]],
-            "record-of-partial-then-add-source": lambda run: [["assemble", "--run-id", run, "--from-record", str(rec_path), *self.SEL],
-                                                              ["assemble", "--add", "--run-id", run, *frm(moved), *self.SEL]],
-        }
-        for name, argvs in routes.items():
-            with self.subTest(route=name):
-                run = f"pr-{name}"
-                for argv in argvs(run):
-                    self.assertEqual(rs.main(argv), 0)
-                req, _, history, _ = self.fs_state(run)
-                self.assertEqual(history, ["refusal A"], name)  # one archived occurrence, however the run was replayed
-                self.assertIn("refusal B", req["outcome"])
-
-    def test_an_older_record_and_an_assembled_copy_of_its_source_count_each_refusal_once(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        # a copy assembled from the source has a run id of its own, yet its attempt marks still name the source
-        self.assertEqual(rs.main(["assemble", "--run-id", "copy", "--from-run", str(moved), *self.SEL]), 0)
-        copy_dir = self.build / "copy"
-        frm = lambda *runs: [x for r in runs for x in ("--from-run", str(r))]
-        routes = {
-            "record-and-source": [["assemble", "--run-id", "oc-source", "--from-record", str(self.pred_path), *frm(moved), *self.SEL]],
-            "record-and-copy": [["assemble", "--run-id", "oc-copy", "--from-record", str(self.pred_path), *frm(copy_dir), *self.SEL]],
-            "record-then-add-copy": [["assemble", "--run-id", "oc-add", "--from-record", str(self.pred_path), *self.SEL],
-                                     ["assemble", "--add", "--run-id", "oc-add", *frm(copy_dir), *self.SEL]],
-        }
-        for name, argvs in routes.items():
-            with self.subTest(route=name):
-                for argv in argvs:
-                    self.assertEqual(rs.main(argv), 0)
-                run = argvs[0][argvs[0].index("--run-id") + 1]
-                req, _, history, _ = self.fs_state(run)
-                self.assertEqual(history, ["refusal A"], name)
-                self.assertIn("refusal B", req["outcome"])
-
-    def test_a_refused_add_publishes_no_job_and_a_later_replay_attaches_nothing(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        amb = self.renamed_copy(pair, self.root / "ambiguous-run", "pair")
-        key, tag = "trtol7/split-fs", rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
-        d = amb / key / "iq-total" / tag
-        (d / "attempt2").mkdir()
-        for n in ("report.json", "klt.stderr"):
-            if (d / "attempt1" / n).is_file():
-                (d / "attempt2" / n).write_text((d / "attempt1" / n).read_text())  # the run holds A twice; the record once
-        (d / "job.json").write_text(json.dumps({"job_id": "replacement-job"}))
-        self.assertEqual(rs.main(["assemble", "--run-id", "refused-add", "--from-record", str(self.pred_path), *self.SEL]), 0)
-        before = (self.build / "refused-add/run.json").read_text()
-        state = self.fs_state("refused-add")
-        with self.assertRaises(SystemExit) as ctx:
-            rs.main(["assemble", "--add", "--run-id", "refused-add", "--from-run", str(amb), *self.SEL])
-        self.assertIn("cannot be told", str(ctx.exception))
-        self.assertEqual((self.build / "refused-add/run.json").read_text(), before)  # the job map is as it was
-        self.assertFalse(self.meta("refused-add")["assembled"]["jobs"].get(key))
-        self.assertEqual(self.fs_state("refused-add"), state)
-        self.attached.clear()
-        self.assertEqual(rs.main(["assemble", "--run-id", "replay", "--from-run", str(self.build / "refused-add"), *self.SEL]), 0)
-        self.assertEqual(self.attached, [])
 
     def test_a_client_timeout_keeps_the_fleets_error_code_through_record_and_replay(self):
         pair, d = self.refused_pair("klt.stderr")
@@ -2630,60 +3165,42 @@ class AssembledRecovery(unittest.TestCase):
         for r in reasons:
             self.assertIn("before any corner ran", r)
 
-    def test_an_older_record_and_its_run_replay_once_in_every_import_order(self):
+    def test_an_older_record_is_refused_with_the_run_it_names_or_a_copy_of_it(self):
         pair, _ = self.refused_pair("klt.stderr")
         self.legacy_record("pair")
+        (self.root / "records").mkdir()  # HERE is the temp root: where an id-only record is looked up
+        shutil.copy(self.pred_path, self.root / "records" / "pred-record.json")
         moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        for order in ("together", "run-first", "record-run-record"):
-            with self.subTest(order=order):
-                run = f"ord-{order}"
-                self.assemble_orders(run, self.pred_path, [moved])
-                req, _, history, _ = self.fs_state(run)
-                self.assertEqual(history, ["refusal A"], order)
-                self.assertIn("refusal B", req["outcome"])
-
-    def test_two_older_records_naming_different_runs_keep_each_runs_attempts(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("other-run")  # a record of a different run, with the same wording
-        rec1 = self.root / "rec1.json"
-        first = json.loads(self.pred_path.read_text())
-        first["record_id"] = "rec-one"
-        rec1.write_text(json.dumps(first))
-        self.legacy_record("pair")
-        second = json.loads(self.pred_path.read_text())
-        second["record_id"] = "rec-two"
-        rec2 = self.root / "rec2.json"
-        rec2.write_text(json.dumps(second))
-        self.assertEqual(rs.main(["assemble", "--run-id", "two-recs", "--from-record", str(rec1), *self.SEL]), 0)
-        self.assertEqual(rs.main(["assemble", "--add", "--run-id", "two-recs", "--from-record", str(rec2), "--from-run", str(pair), *self.SEL]), 0)
-        req, _, history, _ = self.fs_state("two-recs")
-        self.assertEqual(history.count("refusal A"), 2, history)  # one per run
-        self.assertEqual(len(history), 3, history)  # A, B of the first record; A of the second; B is current
-        self.assertIn("refusal B", req["outcome"])
-
-    def test_a_matched_older_record_keeps_the_runs_capacity_refusal_code(self):
-        pair, _ = self.refused_pair("klt.stderr")
-        self.legacy_record("pair")
-        pred = json.loads(self.pred_path.read_text())
-        fs = pred["requests"]["trtol7"]["split_by_process"]["fs"]
-        fs.pop("failed_earlier_attempt_codes", None)
-        fs.pop("outcome_error_code", None)
-        self.pred_path.write_text(json.dumps(pred))
-        tag = rs.sim_common.rate_tag(json.loads(self.manifest)["measurement"]["rate_v_per_s"])
-        moved = self.renamed_copy(pair, self.root / "retrieved-run", "pair")
-        for order in ("together", "run-first", "record-run-record"):
-            with self.subTest(order=order):
-                run = f"code-{order}"
-                self.assemble_orders(run, self.pred_path, [moved])
-                req, reasons, history, _ = self.fs_state(run)
-                d = self.build / run / "trtol7/split-fs/iq-total" / tag
-                self.assertEqual(history, ["refusal A"])
-                self.assertEqual(rs.sim_common._error_code(d / "attempt1"), "batch_no_capacity")
-                self.assertEqual(req["outcome_error_code"], "batch_no_capacity")
-                self.assertTrue(reasons)
-                for r in reasons:
-                    self.assertIn("before any corner ran", r)
-                    self.assertNotIn("is unknown", r)
+        record = ["--from-record", str(self.pred_path)]
+        assemble = lambda run, *a: rs.main(["assemble", "--run-id", run, *a, *self.SEL])
+        files = lambda run: {str(p): p.read_bytes() for p in (self.build / run).rglob("*") if p.is_file()}
+        # each source alone still imports, with its own history
+        for run, args in (("by-record", record), ("by-run", ["--from-run", str(moved)]),
+                          ("copy", ["--from-run", str(moved)])):
+            self.assertEqual(assemble(run, *args), 0)
+            self.assertEqual(self.fs_state(run)[2], ["refusal A"], run)
+        copy_run, partial = ["--from-run", str(self.build / "copy")], ["--from-run", str(self.build / "by-record")]
+        source = ["--from-run", str(moved)]
+        cases = {  # name -> (what the destination holds first, what is then imported)
+            "record-with-run": (record, source),
+            "run-with-record": (source, record),
+            "record-with-copy": (record, copy_run),
+            "partial-with-run": (partial, source),  # the record is named only by id here
+            "run-with-partial": (source, partial),
+        }
+        for name, (first, second) in cases.items():
+            with self.subTest(name, mode="one command"):
+                with self.assertRaisesRegex(SystemExit, "cannot be combined with run pair"):
+                    assemble(f"one-{name}", *first, *second)
+                self.assertFalse((self.build / f"one-{name}").exists())
+            with self.subTest(name, mode="--add"):
+                self.assertEqual(assemble(f"add-{name}", *first), 0)
+                before = files(f"add-{name}")
+                self.attached.clear()
+                with self.assertRaisesRegex(SystemExit, "cannot be combined with run pair"):
+                    assemble(f"add-{name}", "--add", *second)
+                self.assertEqual(files(f"add-{name}"), before)
+                self.assertEqual(self.attached, [])
 
     def fs_state(self, run, key="trtol7/split-fs"):
         """The recorder's view of one split: request outcome, per-corner reasons, history, and the standing stderr."""

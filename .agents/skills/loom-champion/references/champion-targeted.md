@@ -49,7 +49,7 @@ release (`--reason <gate>`), from this closed list, so the lease comment and
 
 | `reason=` | Stopped at |
 |---|---|
-| `facts_unread` | "0. PR facts" could not be read (or comments unauthenticated), or the ratification tick printed `CHAMPION-RATIFICATION-UNREAD` (#17032): this host's `loom-daemon` predates the ee request-changes handoff (loom-daemon 0.20.93) and prints no key status, so the tick stopped before writing anything |
+| `facts_unread` | "0. PR facts" failed to clear stale facts, read live facts (or authenticate comments), or write fresh facts, or the ratification tick printed `CHAMPION-RATIFICATION-UNREAD` (#17032): this host's `loom-daemon` predates the ee request-changes handoff (loom-daemon 0.20.93) and prints no key status, so the tick stopped before writing anything |
 | `janitor_rc3` | Verdict-State Janitor Part 1 (`champion-hold classify`) exit 3: a foreign park, a failed read, or a PR stacked on a Loom stack branch (`state=stacked-on-loom-branch`; the work finder passes those as `stacked`, #13737) — or Janitor Part 1c: a PR stacked on another open PR under any branch name, or `forge pr-stack` unanswered (#15970) |
 | `verdict_rc11` | Verdict-State Janitor Part 2 (`verdict-staleness-guard.sh`) exit 11: UNVERIFIABLE approval |
 | `ci_pending` | CI checks were still running when you read them (say it only if that is what you saw) |
@@ -57,6 +57,7 @@ release (`--reason <gate>`), from this closed list, so the lease comment and
 | `pin_missing` | Step 3 printed `CHAMPION-PIN-MISSING` |
 | `guard_refused` | A guard hook refused the step's own pin or PR-facts write or removal (#13180) |
 | `broker_unavailable` | This session cannot resolve or probe the status broker the repository requires (#16588): Step 3 printed `CHAMPION-MERGE-QUEUE-BROKER-UNAVAILABLE` (`forge merge-queue step` refused with `reason=broker_unavailable`), or the active checkout has no `forge.mergeQueue.statusCommand` while `LOOM_MERGE_QUEUE_BROKER_REQUIRED` names its repository. A placement miss, not the PR's: nothing was granted, posted or enqueued. Say exactly this token; it routes the retry to a session that can, and charges the item nothing |
+| `host_checkout_required` | This private seat met a protected merge (#16710): the evaluation printed `CHAMPION-HOST-CHECKOUT-REQUIRED` because `main-ci-watch register` exited 3. Every other safeguard passed, and only a host checkout can register the revert watch. Write the `state=waiting` hold record as `champion-protected-merge.md` says, then end `requeued` with exactly this token, even though `loom:blocked` stands. The dispatcher places the next step on a host checkout, and the item is charged nothing |
 | `sequenced_hold` | Step 3 exited 7 and `merge-pr.sh` printed `LOOM-SEQUENCED-HOLD pr=<this PR> after=<predecessor number>` |
 | `merge_rc<N>` | Step 3 exited `N` (3, 4, 5, 7 or 9) without a more specific gate above. This includes exit 7 from an indeterminate merge-queue read or a sequence hold with `after=unknown` |
 
@@ -77,17 +78,28 @@ default.
    UNTRUSTED_FORK=$(printf '%s' "$PR_JSON" | jq -r '(.author_association // "NONE") as $a | select((.head.repo.full_name // "") != .base.repo.full_name and ((["OWNER","MEMBER","COLLABORATOR"] | index($a)) == null)) | "yes"')
    echo "UNTRUSTED_FORK=${UNTRUSTED_FORK:-no}"
    EVALUATED_SHA=$(printf '%s' "$PR_JSON" | jq -r 'select(.state == "open" and any(.labels[]; .name == "loom:pr") and (any(.labels[]; .name | startswith("loom:operator")) | not)) | .head.sha // empty')
-   CHAMPION_KEY=$(git rev-parse --path-format=absolute --git-common-dir | sha256sum | cut -c1-12)
-   mkdir -p -m 700 /tmp/loom-champion "/tmp/loom-champion/$CHAMPION_KEY"
-   rm -f "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N"
-   [ -n "$EVALUATED_SHA" ] && printf '%s %s\n' "$EVALUATED_SHA" "$PPID" > "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N"
+   CHAMPION_GIT_DIR=$(git rev-parse --path-format=absolute --git-common-dir) && [ -n "$CHAMPION_GIT_DIR" ] || exit 1
+   CHAMPION_KEY=$(printf '%s\n' "$CHAMPION_GIT_DIR" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12); [ -n "$CHAMPION_KEY" ] || exit 1
+   mkdir -p -m 700 /tmp/loom-champion "/tmp/loom-champion/$CHAMPION_KEY" || exit 1
+   if [ -e "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" ] || [ -L "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" ]; then rm -- "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" || exit 1; fi
+   if [ -n "$EVALUATED_SHA" ]; then
+     printf '%s %s\n' "$EVALUATED_SHA" "$PPID" > "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" || exit 1
+   fi
    echo "EVALUATED_SHA=${EVALUATED_SHA:-none}"
    ```
 
-   Write `N` in the two pin-file paths as the PR number's digits (not `$PR_NUMBER`):
-   the worktree-write guard admits only that exact spelling and fails closed on a
-   variable path (#13180). A step whose own pin or facts write a guard refused is
-   released with `reason=guard_refused`.
+   Use the PR number's digits for `N` in each pin-file path. The worktree-write
+   guard requires that literal spelling (#13180). Cleanup checks both
+   existing files and dangling symlinks. If repository lookup, key derivation,
+   directory setup, cleanup, or the pin write fails (the block exits nonzero),
+   stop before any criteria and finish with `outcome=skipped
+   reason=facts_unread`.
+   A step whose own pin or facts write a guard refused is
+   released with `reason=guard_refused`. Remove the pin with `rm --` behind an
+   existence test, never `rm -f`: a runtime's own command review refuses
+   force-style `rm` (the Codex CLI does), and this block is a step's first
+   action — refused there, an approved PR ended `skipped reason=guard_refused`
+   before any criterion ran (#17033).
 
    `TRIAGE=yes` (open, not a draft, no stage label, no hold, no claim):
    run **"`--pr N` on an unlabelled PR: triage"** below instead of the rest
@@ -105,7 +117,7 @@ default.
    agent process it records still runs (#11902, up to 24h), a Step 3 run without
    that `EXPECTED_HEAD` prints `CHAMPION-PIN-MISSING` and merges nothing.
    **Last action, whatever the outcome:**
-   `rm -f "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N"` (`CHAMPION_KEY` as in step 1)
+   `if [ -e "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" ] || [ -L "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" ]; then rm -- "/tmp/loom-champion/$CHAMPION_KEY/pin-pr-N" || exit 1; fi` (`CHAMPION_KEY` as in step 1)
    (and the PR facts file, `/tmp/loom-champion/$CHAMPION_KEY/facts-pr-N.json`, beside it)
 3. **Run `champion-pr-merge.md` for this one PR, as one batch row.** The
    Verdict-State Janitor (Parts 1 and 2), "0. PR facts" (one read for every
@@ -114,15 +126,18 @@ default.
    Held-PR Health Pass for this PR only. Then Steps 2, 3, 4, 5 and 5.5
    (pre-merge comment, merge, issue close, dependents, follow-on issues). A
    single-PR invocation **exits where the batch would `continue`**.
+   For "0. PR facts", a nonzero exit from `read_pr_facts` means stop before
+   any criterion and finish with `outcome=skipped reason=facts_unread`.
+   Use `read_pr_facts || exit 1` if subsequent criteria share that shell.
 4. **Outcome:**
 
 | Outcome | When |
 |---|---|
 | `merged` | Step 3 printed `CHAMPION-MERGE-OUTCOME pr=N rc=0` |
-| `held` | Champion's hold (`loom:blocked`) binds (Health Pass ran), or Janitor Part 1 / Step 3 exit 10 (`CHAMPION-HOLD-SKIP`) skipped a park |
+| `held` | Champion's hold (`loom:blocked`) binds (Health Pass ran) and the pass did not print `CHAMPION-HOST-CHECKOUT-REQUIRED`, or Janitor Part 1 / Step 3 exit 10 (`CHAMPION-HOLD-SKIP`) skipped a park |
 | `rejected` | A criterion failed and the PR Rejection Workflow ran (Janitor, stale route, CI) |
 | `skipped` | A stop **before Step 2** (facts unread, Janitor exit 3 / 11, `mergeable` UNKNOWN): nothing evaluated far enough to merge, no writes. Carries `reason=`. Also the ratification tick's `CHAMPION-RATIFICATION-UNREAD` (#17032), with `reason=facts_unread` **even where `loom:blocked` stands**: a daemon older than the handoff cannot read the keys, and `held` there would climb the ladder at a head no capable host has read |
-| `requeued` | A Step 3 exit 3, 4, 5, 7, 9 (`CHAMPION-PIN-MISSING`): not merged, still approved, no "Merge Failed". Carries `reason=` from the gate table above |
+| `requeued` | A Step 3 exit 3, 4, 5, 7, 9 (`CHAMPION-PIN-MISSING`): not merged, still approved, no "Merge Failed". Carries `reason=` from the gate table above. Also a protected merge met in a private seat (`CHAMPION-HOST-CHECKOUT-REQUIRED`), with `reason=host_checkout_required` |
 | `head-moved` | `merge-pr.sh` exit **8**: the head is no longer `EVALUATED_SHA`. Not a failure: post no "Merge Failed", leave the labels; the next step evaluates the new head |
 | `failed` | Exit 1 (Error Handling's "Merge Failed" comment), or no `CHAMPION-MERGE-OUTCOME` line (its "No exit code at all") |
 | `not-eligible` | Step 1 |

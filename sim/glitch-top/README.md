@@ -122,6 +122,20 @@ launched them; `collect --run-id <id>` then attaches to each launched job (`klt 
 launches again only the requests that hold no report and no uncollected launch receipt: a
 request launched but not collected yet is kept for `collect`, never launched twice.
 
+A blocking run keeps no launch receipt. When its report is only a `batch_poll_timeout` (klt's
+poll budget ran out), `run --retry-failed` first attaches to the job id that report names,
+submitting nothing. The report is replaced only by that job's terminal answer; until then it
+stays, so the next retry attaches again. That includes an answer that could not be written
+(a full disk): the command fails and the report still names the job.
+
+`report.json` is always klt's JSON document alone, from the first submit, an attach, or
+`collect`: its readers parse it strictly, and a report they cannot parse reads as "no
+report", which a retry answers by submitting the job again. A notice klt prints on stdout
+ahead of the document is logged and kept beside the report as `klt.stdout-notice`, and is
+archived with it (`attemptN/`). A blocking report that an earlier revision wrote with the
+notice inside it is republished the same way by `run --retry-failed` before it selects
+anything; a `--submit-only` request in that state is attached to again by `collect`.
+
 ### Like-for-like re-run of a superseded record
 
 ```bash
@@ -275,6 +289,21 @@ A SOLVER-ARTIFACT call says a physical, agreeing landing exists at the point tod
 that landed it non-physical; it does not predict which landing a later default-deck run takes, and no behavioural
 verdict, immunity claim or coverage is added to the class records. The shared report and signoff-manifest
 reconciliation is left to #683.
+
+**The tightened-tolerance re-run of the 53 unresolved points (#811).** `reltol2e-4-klu` was then submitted on the same
+archived decks, one corner per fleet job, graded with the unchanged checker (plan and stop rule `unresolved-rerun-plan.md`,
+driver `run_glitch_unresolved.py`, records `20261226-164328-97159a83-por_raw_inject-unresolved-rerun` and
+`20261226-164329-97159a83-vdd_level-unresolved-rerun`, which supersede the `20261226-162244`, `20261226-103711`, `20261226-101225`/`101227` and `20261226-093308-d42b89f5` pairs with the same
+measurements and corrected metadata). The
+fleet refused most launches (`batch_no_capacity`), so three of the 53 points have a reading and 50 are listed not run with
+the reason for each (44 behind a closed gate, 2 refused at launch, 4 never submitted). Runtime did not limit the five
+measured jobs (other points are unmeasured; one unsubmitted slew point already took 620 s under `klu`): four of the five corners simulated in 9 to 15 s (corner runtime; `klu` alone: 10 to 18 s), the fifth in 236 s; the five fleet jobs took 22 to 252 s (job elapsed, which the 3600 s limit applies to). The setting moves
+non-physicality instead of removing it: the class-A pilot `por_raw_cube_r1000_w0.0002_e2em05` `fs_27c_3.30v` lands physical
+PASS where all three settings above landed it non-physical; the `por_raw` negative control `sf_-40c_3.30v`, PASS under `klu`,
+lands NONPHYSICAL with `xtemp.na`/`xtemp.nb` at -0.46/-0.69 V; the `slew` pilot `tt_27c_3.30v` stays NONPHYSICAL; and
+`vdd_cube_v2_h2em05_s50000` `ss_125c_3.30v` lands PASS on the `klu` reading, still not on the predecessor's. Because one
+control did not reproduce, no point is marked resolved. The records' notes name the next discriminator: what excites the
+post-event node undershoot, not the tolerance.
 
 ```bash
 python3 sim/glitch-top/run_glitch_solver.py plan                    # the moved points and the declared units

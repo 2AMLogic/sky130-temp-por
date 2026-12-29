@@ -111,6 +111,15 @@
       ],
       "rationale": "Declared 2026-10-12, before any submission under this variant (tightened_rerun.variant_decision).  Same reltol=2e-4 that #150 showed resolves the nonphysical branch, plus `klu`: the fleet runner ignores options.ngspice_init, so every fleet run so far executed ngspice's SPARSE default solver even though sim/spiceinit selects KLU for every local run of this repo, and carrying `klu` on the declared .options line is the only netlist-level way to select it there.  ngspice announces 'Using KLU as Direct Linear Solver' on stdout, which the retrieved per-point logs carry (per-point field netlist_klu_announced) as proof the fleet engaged it.  Changing the linear solver changes the rounding path, so the variant is declared and reported as tolerance + solver together, never as reltol alone.  tmax and every stimulus/window/checker setting stay at the declared default; this is a deck/solver variant, not a circuit change.",
       "netlist_application": "the extra options are appended to the testbench's single declared '.options method=gear trtol=50' line in the generated deck; circuit, stimulus parameters, .save channels, tstop/tmax, corner matrix and options.timeout_s=7200 are byte-identical to the default deck otherwise"
+    },
+    "klu": {
+      "label": "netlist-carried KLU direct linear solver alone, at the default tolerances (issue #779 disposition of the PASS to FAIL point)",
+      "options_extra": [
+        "klu"
+      ],
+      "rationale": "Declared 2026-12-23 for issue #779, before any submission under it and on principle only: no point had been simulated under this variant when it was declared, so nothing in it was selected from a graded result.  The one tightened setting that has run on the current design, reltol2e-4-klu, changes two things at once (reltol=2e-4 and the linear solver), and at the E11 PASS to FAIL point (recovery_v1.2_h0.0001_f2000_r100000 fs/-40 C/2.97 V) it lands NONPHYSICAL.  klu alone is the other single change of that pair: it keeps the declared method=gear trtol=50 and the default reltol, and replaces only the linear solver, which is what sim/spiceinit selects for every local run and what the fleet runner never engages otherwise (it ignores options.ngspice_init).  With default (SPARSE, default tolerances) and the declared reltol2e-4 (SPARSE, reltol=2e-4) it completes the tolerance x linear-solver pair around reltol2e-4-klu, so a landing at a point can be read as the solver's, the tolerance's, both or neither.  In the glitch-top disposition (#698) KLU alone landed 23 of the moved points physical and passing.  tmax and every stimulus/window/checker setting stay at the declared default; this is a deck/solver variant, not a circuit change.",
+      "netlist_application": "the extra options are appended to the testbench's single declared '.options method=gear trtol=50' line in the generated deck; circuit, stimulus parameters, .save channels, tstop/tmax, corner matrix and options.timeout_s=7200 are byte-identical to the default deck otherwise.  ngspice announces 'Using KLU as Direct Linear Solver' on stdout and the per-point field netlist_klu_announced carries it.  This is not a circuit change.",
+      "status_note": "Not a tightened_rerun variant: no rerun_tags restriction applies to it, and its jobs carry no waveform cap (tightened_rerun.waveform_cap belongs to the rerun variant alone; klt's default cap stands).  First use: pass_to_fail_disposition below."
     }
   },
   "tightened_rerun": {
@@ -192,6 +201,54 @@
       "pilot_jobs": "The three pilot jobs were launched on 2026-12-07 before this declaration, under klt's default 1 GiB cap. Their reports are kept as they ran: the over-cap pilot point stays ERROR in every record of this run, and the pilot jobs are not re-run under the raised cap. A job's own request.json (snapshotted into each record) says which cap it ran under."
     },
     "control_policy": "changed control verdicts (source-physical point changing verdict under the tightened deck, either direction) are evidence: both outcomes are retained in the per-point comparison, never discarded, and control agreement is NOT a precondition for publishing this record"
+  },
+  "pass_to_fail_disposition": {
+    "status": "DECLARED 2026-12-23 for issue #779, before any submission under it: this block and solver_variants.klu were committed first.  No point of this disposition had been simulated when it was written; every fact quoted below was read from the committed records named here.",
+    "issue": "#189 asked for a follow-up for each verdict the #680 re-qualification changed.  The brownout-top re-qualification (successor 20261223-105019-c45dd46b, predecessor 20261010-222529-41bde9f) moved exactly one point PASS to FAIL, and no record disposes it.",
+    "point": {
+      "request": "recovery_v1.2_h0.0001_f2000_r100000",
+      "corner": "fs_-40c_2.97v",
+      "fleet_job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+      "stimulus": "100 kV/s power-up; at t0 = 10 ms VDD falls from 2.97 V at 2 kV/s to a 1.2 V floor, holds 100 us, recovers at 100 kV/s"
+    },
+    "on_record": {
+      "predecessor": "20261010-222529-41bde9f (pre-#455 circuit, pin c6d73a35, ngspice-46, default deck): PASS, one assertion, RESETn released once at 14.32 ms.",
+      "successor": "20261223-105019-c45dd46b (the same committed decks byte for byte, pin f6eeac7, ngspice-47, default deck): FAIL, two assertions, first release at 11.00 ms, codes reassert_chatter, reassert_after_recovery, premature_release; physical at both records, with the same pre-dip operating point and first assertion time.  The decks are held constant, so the move belongs to the runner side (pin, simulator, runner) as a whole.",
+      "companion": "20261222-003433-74d42b71 (current design, pin f6eeac7, ngspice-47, reltol2e-4-klu): NONPHYSICAL, settled supply current reversed at the end, no node violation.  The current design's behaviour at this point is therefore unknown."
+    },
+    "arms": {
+      "deck-repeat": {
+        "role": "deck repeat",
+        "command": "run --decks-from 20261010-222529-41bde9f --only <request> --only-job <fleet_job>",
+        "deck": "frozen:20261010-222529-41bde9f",
+        "variant": "default",
+        "asks": "whether the successor's FAIL reproduces in an independent fleet run of the same committed deck at the current pin.  A frozen deck is a default deck: no variant can be carried beside it."
+      },
+      "current-default": {
+        "role": "current design",
+        "command": "run --only <request> --only-job <fleet_job>",
+        "deck": "this tree",
+        "variant": "default",
+        "asks": "where the current design lands at this point under the default deck.  That landing has never been run: the successor ran the pre-#455 decks and the companion ran reltol2e-4-klu."
+      },
+      "current-klu": {
+        "role": "current design, klu",
+        "command": "run --variant klu --only <request> --only-job <fleet_job>",
+        "deck": "this tree",
+        "variant": "klu",
+        "asks": "where the current design lands at this point under the linear solver alone (solver_variants.klu); with current-default it isolates the linear solver on the current design."
+      },
+      "current-reltol2e-4": {
+        "role": "conditional",
+        "command": "run --variant reltol2e-4 --only <request> --only-job <fleet_job>",
+        "deck": "this tree",
+        "variant": "reltol2e-4",
+        "when": "submitted only if both current-default and current-klu leave the point NONPHYSICAL, ERROR or UNRESOLVED: it is the already-declared tolerance-only cell, and with the three settings above it completes the tolerance x linear-solver pair on the current design before the point is called unknown.  Its 45-point pilots timed out at the fleet's 3600 s limit under ngspice-46 (record 20261011-214916-183a3fc, x8 whole-job to x20 on the slowest corner); the same point's default-deck corner runtime at the current pin is 12.0 s against 534.9 s then, so a 9-point job is expected to fit.  A job that hits the limit or the waveform cap is recorded as such and leaves the point ungraded under this setting."
+      }
+    },
+    "unit": "One declared fleet job per arm (tightened_rerun.job_split): the fs process corner at -40, 27 and 125 C x every starting supply, 9 points, through klt sim on the batch fleet with --wait-for-capacity 600.  The point is reported by exact (request tag, corner id); the other 8 corners of its job ride along and are reported in that arm's record only.  No other request or point of the grid is rerun, and nothing is simulated locally.",
+    "reading_rule": "REPRODUCED: the deck repeat grades the point FAIL with the successor's three codes.  NOT REPRODUCED: the deck repeat grades the point anything else, stated with its codes; an ERROR or NOT_COVERED deck repeat is no answer and is stated as such.  GRADED ON THE CURRENT DESIGN: a current-design arm lands the point physical (PASS or FAIL); that verdict is stated with its codes and trace.  It is one corner under the settings tried: a FAIL under one setting does not resolve a PASS under another, a PASS under one setting does not resolve a FAIL under another (tightened_rerun.control_policy), and neither is shown to be an artifact in general.  UNKNOWN: every current-design setting tried leaves the point NONPHYSICAL, ERROR or UNRESOLVED; the point is then stated as unknown with the settings tried.  No arm attributes a move to the PDK pin, the simulator or the circuit alone, and no measurement definition, physicality bound or checker setting changes.",
+    "cost_basis": "The declared cost rule (tightened_rerun.cost_rule) submits a non-pilot job of a split run only behind a pilot projection held in the run directory, and a fresh run directory holds none.  Each arm here is one 9-point job whose declared job has already returned at the current pin: 79 s under the default deck (klt-sim-2f5b3dfd3292, record 20261223-105019-c45dd46b) and 517 s under reltol2e-4-klu (klt-sim-5d42ec47e738, record 20261222-003433-74d42b71), against the 3600 s limit.  The arms are submitted with --allow-unprojected on that basis, and the elapsed time each job took is in its own record."
   },
   "fleet": {
     "backend": "batch (Spot fleet) via klt sim --backend batch, one request per dip point = 45 PVT corners; no local grid execution.  A single local corner probe (--backend local) is permitted for netlist validation only.",

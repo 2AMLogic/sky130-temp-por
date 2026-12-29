@@ -1,0 +1,3 @@
+klt sim: batch job klt-sim-de27bd804c63: done
+klt sim: shards 1/15 launched, 0 launching, 14 pending, 1 collected; launch rate unknown, ETA unknown
+klt sim: 1 of 15 batch job(s) were submitted but never launched; rerun with --resume and the same outdir to launch them (shard map: /tmp/issue-454-reltol/grid/ramp-3p630/00-request-ramp-3p630/schematic/batch-shards.json)

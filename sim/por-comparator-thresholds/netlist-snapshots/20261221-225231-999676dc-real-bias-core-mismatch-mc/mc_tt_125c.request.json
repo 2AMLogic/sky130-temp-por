@@ -1,0 +1,71 @@
+{
+  "netlist": "netlist.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "tt_mm"
+    ],
+    "supply_v": {
+      "vset": [
+        3.63
+      ]
+    },
+    "temperature_c": [
+      125
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "1u 0.0726 0 2e-05 uic"
+  },
+  "measurements": [
+    {
+      "name": "vdd_end",
+      "spice": ".meas tran vdd_end FIND v(vdd) AT=0.072599",
+      "unit": "V"
+    },
+    {
+      "name": "por_raw_max",
+      "spice": ".meas tran por_raw_max MAX v(por_raw)",
+      "unit": "V"
+    }
+  ],
+  "options": {
+    "timeout_s": 1500,
+    "keep_artifacts": true,
+    "waveforms": true,
+    "save_vectors": [
+      "v(vdd)",
+      "v(por_raw)",
+      "v(vref)",
+      "v(ibias)",
+      "v(bias_ok)",
+      "i(bvdd)",
+      "v(xdut.snsb)",
+      "v(xdut.cmpo)",
+      "v(xdut.n1)",
+      "v(xdut.sns)",
+      "v(xbias.na)",
+      "v(xbias.nbtop)",
+      "v(xbias.pb)",
+      "v(xbias.tok)",
+      "v(xbias.noko)",
+      "v(xbias.nokl)",
+      "v(xbias.nokx)",
+      "v(xbias.nkg)"
+    ]
+  },
+  "monte_carlo": {
+    "n": 1000,
+    "seed": 20270104,
+    "vary": "mismatch"
+  },
+  "batch": {
+    "runner_version_check": "warn",
+    "capacity_wait_s": 1500.0
+  }
+}

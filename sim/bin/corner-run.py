@@ -946,7 +946,8 @@ def submit_batch(
 
     Returns (report, fleet) where `fleet` carries what the fleet reported about
     itself. A submit that yields no usable report is a HarnessError quoting klt
-    verbatim: there is no local fallback.
+    verbatim: there is no local fallback. `report` is the one document
+    `sim_common.usable_report` read and accepted; it is never reopened (issue #850).
 
     Waiting out a fleet capacity refusal is klt's job, armed by the request's
     batch.capacity_wait_s (written by `build_batch_request`); there is no
@@ -957,14 +958,14 @@ def submit_batch(
         d, netlist, request, f"{exp.slug}: {len(matrix)} points -> batch fleet", exp.slug,
     )
     report_path = d / "report.json"
-    if not sim_common.report_usable(report_path):
+    report = sim_common.usable_report(report_path)
+    if report is None:
         raise HarnessError(
             f"batch submit produced no usable report (klt exit {outcome['exit']}, "
             f"status {outcome['status']}); not falling back to a local grid\n"
             f"  klt stdout (verbatim): {report_path.read_text().strip()}\n"
             f"  klt stderr (verbatim): {(d / 'klt.stderr').read_text().strip()}"
         )
-    report = json.loads(report_path.read_text())
     prov = report.get("provenance") or {}
     env = report.get("environment") or {}
     remote = env.get("remote") or {}
@@ -1042,7 +1043,8 @@ def run_local(
 
     Local execution is for a single point (never a grid): the caller guarantees
     `request` spans exactly one corner. A run that yields no usable report is a
-    HarnessError quoting klt verbatim.
+    HarnessError quoting klt verbatim. The report returned is the one document
+    `sim_common.usable_report` read and accepted; it is never reopened (issue #850).
     """
     d = run_dir / subdir
     d.mkdir(parents=True, exist_ok=True)
@@ -1059,13 +1061,14 @@ def run_local(
         else:
             os.environ["PDK_ROOT"] = saved
     report_path = d / "report.json"
-    if not sim_common.report_usable(report_path):
+    report = sim_common.usable_report(report_path)
+    if report is None:
         raise HarnessError(
             f"local klt sim produced no usable report for {corner.id} (klt exit {proc.returncode})\n"
             f"  klt stdout (verbatim): {report_path.read_text().strip()}\n"
             f"  klt stderr (verbatim): {(d / 'klt.stderr').read_text().strip()}"
         )
-    return json.loads(report_path.read_text())
+    return report
 
 
 # --------------------------------------------------------------------------
@@ -1110,6 +1113,26 @@ def spread_checks(exp: Experiment, results: list[dict]) -> list[dict]:
 # --------------------------------------------------------------------------
 # record rendering
 # --------------------------------------------------------------------------
+
+
+def declared_matrix_axes(matrix: dict) -> str:
+    """The one-line description of the matrix a full-matrix record ran.
+
+    The 45-point grid every experiment ran before DR-011 keeps its established wording,
+    because the committed records re-render through here; a manifest that declares
+    another matrix (DR-011: the DR-003 endpoints only) is described by its own axes, so
+    a record never names a temperature or a supply it did not run.
+    """
+    temps = [float(t) for t in matrix["temperature_c"]]
+    volts = [float(v) for v in matrix["supply_v"]]
+    if temps == [-40.0, 27.0, 125.0] and volts == [2.97, 3.3, 3.63]:
+        return "−40/27/125 °C × ±10 % supply × process corners"
+    return (
+        "/".join(fmt_temp(t) for t in temps)
+        + " °C × "
+        + "/".join(f"{v:.2f}" for v in volts)
+        + " V supply × process corners"
+    )
 
 
 def render_record(record: dict) -> str:
@@ -1178,7 +1201,7 @@ def render_record(record: dict) -> str:
     else:
         lines.append(
             "  - Full PVT matrix declared in `experiment.json` "
-            "(−40/27/125 °C × ±10 % supply × process corners)"
+            f"({declared_matrix_axes(matrix)})"
         )
     lines.append(f"- **Statistical convention**: {r['experiment']['statistical_convention']}")
 

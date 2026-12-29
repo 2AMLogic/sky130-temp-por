@@ -61,7 +61,7 @@ Reproduce from the repo root:
          --format json > layout/bias_core/erc.json
 
 `VDD` and `VSS` each resolve to exactly **one** electrical island (zero
-`erc.unconnected_net`, zero `erc.supply_short`) over 18 gate nets. The run
+`erc.unconnected_net`, zero `erc.supply_short`) over 19 gate nets. The run
 omits `--pdk` on purpose, so the top-level `status` is `not_checked` and
 the command **exits 4**. The structural verdict is `erc_status`, not the
 exit code. One nwell -> `VDD` tie is declared (PNP-marker tubs excluded) and
@@ -364,3 +364,22 @@ Bbox, the ports and all 23 route legs are unchanged, so the hand-declared `ports
 two PNP blocks: their wells, and `pnp8_leg`'s two stub escape legs, which the pinned build's
 router draws from `Q5_B` and `Q7_E` instead of `COLL_E` and `Q3_E` (see
 `layout/bias_core_pnp8_leg/README.md`).
+
+## Recompose from the `hvi`-marked leaves (issue #467)
+
+`bias_core_mirror_amp`, `bias_core_settle_flag` and `bias_core_startup` were re-rendered with
+their 5 V `hvi` marker at the same klt build, and this cell was re-composed from them. The two PNP
+cells and `bias_core_passives` keep their streams.
+
+- **`klt drc --deck sky130`: clean, 0 violations over 113 rules**, `nwell.enclosed.hvi.1` among
+  them.
+- **`klt lvs`: `match` with `compare_mos_flavour: true`**, 51/51 devices, 27/27 nets, 7 warnings:
+  the 5 above and 2 naming the unused generic `nfet`/`pfet` classes. Changing `XKPD` to
+  `nfet_01v8` in a scratch reference gives `mismatch` (50/51).
+- **`klt erc`: `erc_status: clean`**, 0 findings. **Pad-island census: `ok`**, 15 nets one island
+  each.
+
+Ports, origins and routes are unchanged. The three leaves' declared `bbox_um` follow their new
+drawn extent, which the marker widens by up to 0.18 um. An unmarked re-render of
+`bias_core_startup` at this pin shorts `PG` to `VSS` here with DRC clean; that leaf's README
+explains the cause and the fix.

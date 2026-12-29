@@ -1,0 +1,1933 @@
+{
+  "run_id": "20261219-191348-6a61a297",
+  "started_utc": "2026-12-19T19:15:56Z",
+  "source": {
+    "branch": "feature/issue-680",
+    "dirty": false,
+    "pushed_to_remote": true,
+    "sha": "6a61a297",
+    "sha_full": "6a61a2974aa9fdb53c995f0f14c52ded66fbf35e"
+  },
+  "klt_client": "klt 0.10.8.dev181+g8f1595df284f",
+  "klt_sim_backend_env": "batch",
+  "declared": {
+    "requests": 21,
+    "points_per_request": 45,
+    "points": 945
+  },
+  "solver_variant": "default",
+  "capacity_wait_s": 600.0,
+  "submit_mode": "submit-only",
+  "job_split": {
+    "groups_per_job": 3,
+    "pilot_groups": [
+      {
+        "tag": "control",
+        "process": "tt",
+        "temperature_c": -40
+      },
+      {
+        "tag": "cube_v1.2_h0.0001_f50000_r10000",
+        "process": "tt",
+        "temperature_c": 27
+      },
+      {
+        "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+        "process": "tt",
+        "temperature_c": -40
+      }
+    ]
+  },
+  "deck_source": {
+    "kind": "frozen",
+    "record": "20261010-222529-41bde9f"
+  },
+  "submitted_tags": [
+    "cube_v1.2_h0.0001_f50000_r10000",
+    "control",
+    "cube_v2_h1em05_f2000_r10000",
+    "cube_v2_h1em05_f50000_r10000",
+    "cube_v2_h0.0001_f2000_r10000",
+    "cube_v2_h0.001_f50000_r10000",
+    "cube_v0.4_h0.0001_f2000_r10000",
+    "recovery_v1.2_h0.0001_f2000_r100000"
+  ],
+  "submitted_jobs": [
+    "cube_v1.2_h0.0001_f50000_r10000/cube_v1.2_h0.0001_f50000_r10000__tt_27c",
+    "control/control__tt_-40c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__ss_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__fs_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__tt_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__tt_-40c-125c",
+    "cube_v2_h1em05_f2000_r10000/cube_v2_h1em05_f2000_r10000__fs_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__sf_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__ss_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__ff_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__sf_-40c-125c",
+    "cube_v2_h0.0001_f2000_r10000/cube_v2_h0.0001_f2000_r10000__fs_-40c-125c",
+    "cube_v2_h0.001_f50000_r10000/cube_v2_h0.001_f50000_r10000__tt_-40c-125c",
+    "cube_v2_h1em05_f50000_r10000/cube_v2_h1em05_f50000_r10000__tt_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__ss_-40c-125c",
+    "cube_v0.4_h0.0001_f2000_r10000/cube_v0.4_h0.0001_f2000_r10000__tt_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__ff_-40c-125c",
+    "control/control__tt_27c-125c",
+    "control/control__ss_-40c-125c",
+    "control/control__ff_-40c-125c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__tt_-40c",
+    "recovery_v1.2_h0.0001_f2000_r100000/recovery_v1.2_h0.0001_f2000_r100000__sf_-40c-125c"
+  ],
+  "deferred_over_limit": [],
+  "restored_from_ledger": {
+    "at_utc": "2026-12-23T08:23:40Z",
+    "host": "loom-crew-6",
+    "events": 114,
+    "sha256": "d84c15ccc92100935169c5097eeaa59372453bf3780c73d9c67381a09e1f6b56"
+  },
+  "collects": [
+    {
+      "at_utc": "2026-12-23T08:39:49Z",
+      "results": [
+        {
+          "job_id": "klt-sim-28532c4e8fd0",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-77856d7803b5",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T08:58:42Z",
+      "results": [
+        {
+          "job_id": "klt-sim-4b28fafe8750",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:01:37Z",
+      "results": [
+        {
+          "job_id": "klt-sim-c3e1f49e4881",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-2c531361fd01",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:04:13Z",
+      "results": [
+        {
+          "job_id": "klt-sim-4b3b60c54b4b",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-0fa39dab1efa",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:05:34Z",
+      "results": [
+        {
+          "job_id": "klt-sim-9c8d0e8f4307",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:06:01Z",
+      "results": [
+        {
+          "job_id": "klt-sim-45e334a0ab64",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:07:05Z",
+      "results": [
+        {
+          "job_id": "klt-sim-c272401c5096",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:09:50Z",
+      "results": [
+        {
+          "job_id": "klt-sim-f74742904cb5",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:13:30Z",
+      "results": [
+        {
+          "job_id": "klt-sim-b13038ea4e03",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:14:38Z",
+      "results": [
+        {
+          "job_id": "klt-sim-d76849844882",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:16:55Z",
+      "results": [
+        {
+          "job_id": "klt-sim-bc59198afdb8",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:17:37Z",
+      "results": [
+        {
+          "job_id": "klt-sim-ecfbc0b7292e",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:20:57Z",
+      "results": [
+        {
+          "job_id": "klt-sim-417cb4c81001",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:23:06Z",
+      "results": [
+        {
+          "job_id": "klt-sim-537983d2755b",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-e737bec41925",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:24:46Z",
+      "results": [
+        {
+          "job_id": "klt-sim-fedfe681fec8",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:27:09Z",
+      "results": [
+        {
+          "job_id": "klt-sim-a64899b7042c",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:30:30Z",
+      "results": [
+        {
+          "job_id": "klt-sim-c45c20dcef7c",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:32:23Z",
+      "results": [
+        {
+          "job_id": "klt-sim-f8ec2a1f73b1",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-e0949a7a6621",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:36:39Z",
+      "results": [
+        {
+          "job_id": "klt-sim-281a5f7c2724",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:37:53Z",
+      "results": [
+        {
+          "job_id": "klt-sim-99d1c13420fd",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:39:45Z",
+      "results": [
+        {
+          "job_id": "klt-sim-ff08d8c35a35",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:40:56Z",
+      "results": [
+        {
+          "job_id": "klt-sim-8a46eae89310",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:42:06Z",
+      "results": [
+        {
+          "job_id": "klt-sim-aa1eb6d90c2b",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:42:56Z",
+      "results": [
+        {
+          "job_id": "klt-sim-78e135b27e6f",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:46:44Z",
+      "results": [
+        {
+          "job_id": "klt-sim-ece4cb8ff3aa",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:48:24Z",
+      "results": [
+        {
+          "job_id": "klt-sim-79af1c7c9358",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-adb9dcc37705",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-e452c41cdf62",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:49:15Z",
+      "results": [
+        {
+          "job_id": "klt-sim-414e61bd4700",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-a7f8c6a273ba",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:53:44Z",
+      "results": [
+        {
+          "job_id": "klt-sim-6e3ad0d5a13a",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-291bb6165a22",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:55:01Z",
+      "results": [
+        {
+          "job_id": "klt-sim-96a3a66b06a5",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-fd1633a4b605",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:56:15Z",
+      "results": [
+        {
+          "job_id": "klt-sim-0a786a97ab43",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-c4ba5923e5f4",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:58:41Z",
+      "results": [
+        {
+          "job_id": "klt-sim-8db409758cac",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T09:59:59Z",
+      "results": [
+        {
+          "job_id": "klt-sim-fb931bf45cad",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:02:05Z",
+      "results": [
+        {
+          "job_id": "klt-sim-de4d354590a6",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-3f4df0e5d02b",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:03:40Z",
+      "results": [
+        {
+          "job_id": "klt-sim-84a8937a7b0c",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-bab32e6e905d",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:08:05Z",
+      "results": [
+        {
+          "job_id": "klt-sim-f96ef23ad0a1",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:12:23Z",
+      "results": [
+        {
+          "job_id": "klt-sim-2fa19bfdc224",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-8bc11a7e5e47",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-e6d379ffc94f",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:15:22Z",
+      "results": [
+        {
+          "job_id": "klt-sim-e48d73df10fc",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-09cab8c0a87e",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:18:48Z",
+      "results": [
+        {
+          "job_id": "klt-sim-7a0c3a6246a7",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-25e67bbee976",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-cfce9efec0f2",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-c0f11b933f6e",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:19:18Z",
+      "results": [
+        {
+          "job_id": "klt-sim-b535f46070f4",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-489197f2f003",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:22:32Z",
+      "results": [
+        {
+          "job_id": "klt-sim-5866b9b514f5",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-9cdc595a3e9f",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:24:38Z",
+      "results": [
+        {
+          "job_id": "klt-sim-a704681f1cc0",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-9a55bc59cae8",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:26:02Z",
+      "results": [
+        {
+          "job_id": "klt-sim-32429638e2be",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-83b907fea22c",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:27:20Z",
+      "results": [
+        {
+          "job_id": "klt-sim-4fad798aa501",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-d0c1360e0d6a",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:28:52Z",
+      "results": [
+        {
+          "job_id": "klt-sim-fa22f32d772a",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-46253c50780b",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:30:07Z",
+      "results": [
+        {
+          "job_id": "klt-sim-6a321845c16d",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-1effaaa0f7f1",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:33:49Z",
+      "results": [
+        {
+          "job_id": "klt-sim-d475c3581ca6",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-314f2f0d46e0",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:35:26Z",
+      "results": [
+        {
+          "job_id": "klt-sim-25f6fa691d6b",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-2ec0a6fbfa17",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:37:02Z",
+      "results": [
+        {
+          "job_id": "klt-sim-d7d301ec85af",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-af9a06db2f20",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:38:33Z",
+      "results": [
+        {
+          "job_id": "klt-sim-80627e684de4",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-69a8f7c1a6c1",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:40:15Z",
+      "results": [
+        {
+          "job_id": "klt-sim-29179c3f435a",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:42:46Z",
+      "results": [
+        {
+          "job_id": "klt-sim-d181a2c5a7d5",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-2f5b3dfd3292",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-7deee5a93302",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:45:07Z",
+      "results": [
+        {
+          "job_id": "klt-sim-80b757ccc573",
+          "exit": 0,
+          "status": "pass"
+        },
+        {
+          "job_id": "klt-sim-00aeaa75fddb",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    },
+    {
+      "at_utc": "2026-12-23T10:48:01Z",
+      "results": [
+        {
+          "job_id": "klt-sim-95489bca50cf",
+          "exit": 0,
+          "status": "pass"
+        }
+      ]
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-23T09:10:49Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "08b209f4",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "08b209f47a054929c5af3a269e33f8a35113b8d4",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v2_h1em05_f2000_r10000",
+        "cube_v2_h1em05_f50000_r10000",
+        "cube_v2_h0.0001_f50000_r10000",
+        "cube_v2_h0.001_f2000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v2_h1em05_f2000_r10000__sf_-40c-125c",
+        "cube_v2_h1em05_f50000_r10000__ff_-40c-125c",
+        "cube_v2_h0.0001_f50000_r10000__tt_-40c-125c",
+        "cube_v2_h0.0001_f50000_r10000__ss_-40c-125c",
+        "cube_v2_h0.0001_f50000_r10000__ff_-40c-125c",
+        "cube_v2_h0.0001_f50000_r10000__sf_-40c-125c",
+        "cube_v2_h0.0001_f50000_r10000__fs_-40c-125c",
+        "cube_v2_h0.001_f2000_r10000__tt_-40c-125c",
+        "cube_v2_h0.001_f2000_r10000__ss_-40c-125c",
+        "cube_v2_h0.001_f2000_r10000__ff_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v2_h1em05_f2000_r10000",
+          "job": "cube_v2_h1em05_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-2c531361fd01"
+        },
+        {
+          "tag": "cube_v2_h1em05_f50000_r10000",
+          "job": "cube_v2_h1em05_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-4b28fafe8750"
+        },
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c3e1f49e4881"
+        },
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-0fa39dab1efa"
+        },
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-4b3b60c54b4b"
+        },
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__sf_-40c-125c",
+          "exit": 1,
+          "status": "NO-JSON",
+          "error_envelopes": [
+            {
+              "command": "sim",
+              "message": "batch backend failed: batch-fleet-provision.sh launch failed (exit 75): error: 176 vCPU already running + 64 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \u2014 the spot quota is shared with ci-spot (batch-fleet.md \u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))",
+              "code": "batch_no_capacity",
+              "image_profile": "sim",
+              "limit": "shared_vcpu_budget",
+              "pool_error_counts": {}
+            }
+          ],
+          "job_id": null
+        },
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-9c8d0e8f4307"
+        },
+        {
+          "tag": "cube_v2_h0.001_f2000_r10000",
+          "job": "cube_v2_h0.001_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-45e334a0ab64"
+        },
+        {
+          "tag": "cube_v2_h0.001_f2000_r10000",
+          "job": "cube_v2_h0.001_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c272401c5096"
+        },
+        {
+          "tag": "cube_v2_h0.001_f2000_r10000",
+          "job": "cube_v2_h0.001_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-f74742904cb5"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T09:30:16Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "d87cb0f4",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "d87cb0f41f5e3254289d8c0104ace5874e64a24c",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v2_h0.001_f2000_r10000",
+        "cube_v2_h0.001_f50000_r10000",
+        "cube_v1.2_h1em05_f2000_r10000",
+        "cube_v1.2_h1em05_f50000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v2_h0.001_f2000_r10000__sf_-40c-125c",
+        "cube_v2_h0.001_f2000_r10000__fs_-40c-125c",
+        "cube_v2_h0.001_f50000_r10000__ss_-40c-125c",
+        "cube_v2_h0.001_f50000_r10000__ff_-40c-125c",
+        "cube_v2_h0.001_f50000_r10000__sf_-40c-125c",
+        "cube_v2_h0.001_f50000_r10000__fs_-40c-125c",
+        "cube_v1.2_h1em05_f2000_r10000__tt_-40c-125c",
+        "cube_v1.2_h1em05_f2000_r10000__ss_-40c-125c",
+        "cube_v1.2_h1em05_f2000_r10000__ff_-40c-125c",
+        "cube_v1.2_h1em05_f2000_r10000__sf_-40c-125c",
+        "cube_v1.2_h1em05_f2000_r10000__fs_-40c-125c",
+        "cube_v1.2_h1em05_f50000_r10000__tt_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v2_h0.001_f2000_r10000",
+          "job": "cube_v2_h0.001_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-b13038ea4e03"
+        },
+        {
+          "tag": "cube_v2_h0.001_f2000_r10000",
+          "job": "cube_v2_h0.001_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-d76849844882"
+        },
+        {
+          "tag": "cube_v2_h0.001_f50000_r10000",
+          "job": "cube_v2_h0.001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-ecfbc0b7292e"
+        },
+        {
+          "tag": "cube_v2_h0.001_f50000_r10000",
+          "job": "cube_v2_h0.001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-bc59198afdb8"
+        },
+        {
+          "tag": "cube_v2_h0.001_f50000_r10000",
+          "job": "cube_v2_h0.001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-a64899b7042c"
+        },
+        {
+          "tag": "cube_v2_h0.001_f50000_r10000",
+          "job": "cube_v2_h0.001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-417cb4c81001"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f2000_r10000",
+          "job": "cube_v1.2_h1em05_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e737bec41925"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f2000_r10000",
+          "job": "cube_v1.2_h1em05_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-537983d2755b"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f2000_r10000",
+          "job": "cube_v1.2_h1em05_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-fedfe681fec8"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f2000_r10000",
+          "job": "cube_v1.2_h1em05_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c45c20dcef7c"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f2000_r10000",
+          "job": "cube_v1.2_h1em05_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-f8ec2a1f73b1"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f50000_r10000",
+          "job": "cube_v1.2_h1em05_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e0949a7a6621"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T09:47:48Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "cd4807df",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "cd4807df5a04115b970e70a7d8d694a2eb94c4b0",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v1.2_h1em05_f50000_r10000",
+        "cube_v1.2_h0.0001_f2000_r10000",
+        "cube_v1.2_h0.0001_f50000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v1.2_h1em05_f50000_r10000__ss_-40c-125c",
+        "cube_v1.2_h1em05_f50000_r10000__ff_-40c-125c",
+        "cube_v1.2_h1em05_f50000_r10000__sf_-40c-125c",
+        "cube_v1.2_h1em05_f50000_r10000__fs_-40c-125c",
+        "cube_v1.2_h0.0001_f2000_r10000__tt_-40c-125c",
+        "cube_v1.2_h0.0001_f2000_r10000__ss_-40c-125c",
+        "cube_v1.2_h0.0001_f2000_r10000__ff_-40c-125c",
+        "cube_v1.2_h0.0001_f2000_r10000__sf_-40c-125c",
+        "cube_v1.2_h0.0001_f2000_r10000__fs_-40c-125c",
+        "cube_v1.2_h0.0001_f50000_r10000__tt_-40c-125c",
+        "cube_v1.2_h0.0001_f50000_r10000__ss_-40c-125c",
+        "cube_v1.2_h0.0001_f50000_r10000__ff_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v1.2_h1em05_f50000_r10000",
+          "job": "cube_v1.2_h1em05_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-281a5f7c2724"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f50000_r10000",
+          "job": "cube_v1.2_h1em05_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-ece4cb8ff3aa"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f50000_r10000",
+          "job": "cube_v1.2_h1em05_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-99d1c13420fd"
+        },
+        {
+          "tag": "cube_v1.2_h1em05_f50000_r10000",
+          "job": "cube_v1.2_h1em05_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-ff08d8c35a35"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f2000_r10000",
+          "job": "cube_v1.2_h0.0001_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-8a46eae89310"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f2000_r10000",
+          "job": "cube_v1.2_h0.0001_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-aa1eb6d90c2b"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f2000_r10000",
+          "job": "cube_v1.2_h0.0001_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-78e135b27e6f"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f2000_r10000",
+          "job": "cube_v1.2_h0.0001_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-adb9dcc37705"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f2000_r10000",
+          "job": "cube_v1.2_h0.0001_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-79af1c7c9358"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f50000_r10000",
+          "job": "cube_v1.2_h0.0001_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-a7f8c6a273ba"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f50000_r10000",
+          "job": "cube_v1.2_h0.0001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e452c41cdf62"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f50000_r10000",
+          "job": "cube_v1.2_h0.0001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-414e61bd4700"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:01:52Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "1985ed03",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "1985ed039e17e960d42dcc5082180c90adf5c6cd",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v1.2_h0.0001_f50000_r10000",
+        "cube_v1.2_h0.001_f2000_r10000",
+        "cube_v1.2_h0.001_f50000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v1.2_h0.0001_f50000_r10000__sf_-40c-125c",
+        "cube_v1.2_h0.0001_f50000_r10000__fs_-40c-125c",
+        "cube_v1.2_h0.001_f2000_r10000__tt_-40c-125c",
+        "cube_v1.2_h0.001_f2000_r10000__ss_-40c-125c",
+        "cube_v1.2_h0.001_f2000_r10000__ff_-40c-125c",
+        "cube_v1.2_h0.001_f2000_r10000__sf_-40c-125c",
+        "cube_v1.2_h0.001_f2000_r10000__fs_-40c-125c",
+        "cube_v1.2_h0.001_f50000_r10000__tt_-40c-125c",
+        "cube_v1.2_h0.001_f50000_r10000__ss_-40c-125c",
+        "cube_v1.2_h0.001_f50000_r10000__ff_-40c-125c",
+        "cube_v1.2_h0.001_f50000_r10000__sf_-40c-125c",
+        "cube_v1.2_h0.001_f50000_r10000__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v1.2_h0.0001_f50000_r10000",
+          "job": "cube_v1.2_h0.0001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-291bb6165a22"
+        },
+        {
+          "tag": "cube_v1.2_h0.0001_f50000_r10000",
+          "job": "cube_v1.2_h0.0001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-6e3ad0d5a13a"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f2000_r10000",
+          "job": "cube_v1.2_h0.001_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-fd1633a4b605"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f2000_r10000",
+          "job": "cube_v1.2_h0.001_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-96a3a66b06a5"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f2000_r10000",
+          "job": "cube_v1.2_h0.001_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-0a786a97ab43"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f2000_r10000",
+          "job": "cube_v1.2_h0.001_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c4ba5923e5f4"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f2000_r10000",
+          "job": "cube_v1.2_h0.001_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-8db409758cac"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f50000_r10000",
+          "job": "cube_v1.2_h0.001_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-fb931bf45cad"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f50000_r10000",
+          "job": "cube_v1.2_h0.001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-3f4df0e5d02b"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f50000_r10000",
+          "job": "cube_v1.2_h0.001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-de4d354590a6"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f50000_r10000",
+          "job": "cube_v1.2_h0.001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-bab32e6e905d"
+        },
+        {
+          "tag": "cube_v1.2_h0.001_f50000_r10000",
+          "job": "cube_v1.2_h0.001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-84a8937a7b0c"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:17:41Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "ff4aee8c",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "ff4aee8ce727fc9b47532a4964f935f48af42628",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v0.4_h1em05_f2000_r10000",
+        "cube_v0.4_h1em05_f50000_r10000",
+        "cube_v0.4_h0.0001_f2000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v0.4_h1em05_f2000_r10000__tt_-40c-125c",
+        "cube_v0.4_h1em05_f2000_r10000__ss_-40c-125c",
+        "cube_v0.4_h1em05_f2000_r10000__ff_-40c-125c",
+        "cube_v0.4_h1em05_f2000_r10000__sf_-40c-125c",
+        "cube_v0.4_h1em05_f2000_r10000__fs_-40c-125c",
+        "cube_v0.4_h1em05_f50000_r10000__tt_-40c-125c",
+        "cube_v0.4_h1em05_f50000_r10000__ss_-40c-125c",
+        "cube_v0.4_h1em05_f50000_r10000__ff_-40c-125c",
+        "cube_v0.4_h1em05_f50000_r10000__sf_-40c-125c",
+        "cube_v0.4_h1em05_f50000_r10000__fs_-40c-125c",
+        "cube_v0.4_h0.0001_f2000_r10000__ff_-40c-125c",
+        "cube_v0.4_h0.0001_f2000_r10000__sf_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v0.4_h1em05_f2000_r10000",
+          "job": "cube_v0.4_h1em05_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e6d379ffc94f"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f2000_r10000",
+          "job": "cube_v0.4_h1em05_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-f96ef23ad0a1"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f2000_r10000",
+          "job": "cube_v0.4_h1em05_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-2fa19bfdc224"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f2000_r10000",
+          "job": "cube_v0.4_h1em05_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-8bc11a7e5e47"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f2000_r10000",
+          "job": "cube_v0.4_h1em05_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-e48d73df10fc"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f50000_r10000",
+          "job": "cube_v0.4_h1em05_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-09cab8c0a87e"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f50000_r10000",
+          "job": "cube_v0.4_h1em05_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-c0f11b933f6e"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f50000_r10000",
+          "job": "cube_v0.4_h1em05_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-7a0c3a6246a7"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f50000_r10000",
+          "job": "cube_v0.4_h1em05_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-cfce9efec0f2"
+        },
+        {
+          "tag": "cube_v0.4_h1em05_f50000_r10000",
+          "job": "cube_v0.4_h1em05_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-25e67bbee976"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f2000_r10000",
+          "job": "cube_v0.4_h0.0001_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-b535f46070f4"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f2000_r10000",
+          "job": "cube_v0.4_h0.0001_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-489197f2f003"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:28:53Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "ebba13e9",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "ebba13e9675a4a173b193cf8d47e35709473bb13",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v0.4_h0.0001_f2000_r10000",
+        "cube_v0.4_h0.0001_f50000_r10000",
+        "cube_v0.4_h0.001_f2000_r10000",
+        "cube_v0.4_h0.001_f50000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v0.4_h0.0001_f2000_r10000__fs_-40c-125c",
+        "cube_v0.4_h0.0001_f50000_r10000__tt_-40c-125c",
+        "cube_v0.4_h0.0001_f50000_r10000__ss_-40c-125c",
+        "cube_v0.4_h0.0001_f50000_r10000__ff_-40c-125c",
+        "cube_v0.4_h0.0001_f50000_r10000__sf_-40c-125c",
+        "cube_v0.4_h0.0001_f50000_r10000__fs_-40c-125c",
+        "cube_v0.4_h0.001_f2000_r10000__tt_-40c-125c",
+        "cube_v0.4_h0.001_f2000_r10000__ss_-40c-125c",
+        "cube_v0.4_h0.001_f2000_r10000__ff_-40c-125c",
+        "cube_v0.4_h0.001_f2000_r10000__sf_-40c-125c",
+        "cube_v0.4_h0.001_f2000_r10000__fs_-40c-125c",
+        "cube_v0.4_h0.001_f50000_r10000__tt_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v0.4_h0.0001_f2000_r10000",
+          "job": "cube_v0.4_h0.0001_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-5866b9b514f5"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f50000_r10000",
+          "job": "cube_v0.4_h0.0001_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-9cdc595a3e9f"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f50000_r10000",
+          "job": "cube_v0.4_h0.0001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-9a55bc59cae8"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f50000_r10000",
+          "job": "cube_v0.4_h0.0001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-a704681f1cc0"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f50000_r10000",
+          "job": "cube_v0.4_h0.0001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-83b907fea22c"
+        },
+        {
+          "tag": "cube_v0.4_h0.0001_f50000_r10000",
+          "job": "cube_v0.4_h0.0001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-32429638e2be"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f2000_r10000",
+          "job": "cube_v0.4_h0.001_f2000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-d0c1360e0d6a"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f2000_r10000",
+          "job": "cube_v0.4_h0.001_f2000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-4fad798aa501"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f2000_r10000",
+          "job": "cube_v0.4_h0.001_f2000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-fa22f32d772a"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f2000_r10000",
+          "job": "cube_v0.4_h0.001_f2000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-46253c50780b"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f2000_r10000",
+          "job": "cube_v0.4_h0.001_f2000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-6a321845c16d"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f50000_r10000",
+          "job": "cube_v0.4_h0.001_f50000_r10000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-1effaaa0f7f1"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:39:48Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "b7948f0b",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "b7948f0b2bc972e0d2955d792d11a40230d895a9",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v0.4_h0.001_f50000_r10000",
+        "recovery_v1.2_h0.0001_f2000_r1000",
+        "recovery_v1.2_h0.0001_f2000_r100000"
+      ],
+      "submitted_jobs": [
+        "cube_v0.4_h0.001_f50000_r10000__ss_-40c-125c",
+        "cube_v0.4_h0.001_f50000_r10000__ff_-40c-125c",
+        "cube_v0.4_h0.001_f50000_r10000__sf_-40c-125c",
+        "cube_v0.4_h0.001_f50000_r10000__fs_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r100000__tt_27c-125c",
+        "recovery_v1.2_h0.0001_f2000_r100000__ss_-40c-125c",
+        "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v0.4_h0.001_f50000_r10000",
+          "job": "cube_v0.4_h0.001_f50000_r10000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-314f2f0d46e0"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f50000_r10000",
+          "job": "cube_v0.4_h0.001_f50000_r10000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-d475c3581ca6"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f50000_r10000",
+          "job": "cube_v0.4_h0.001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-2ec0a6fbfa17"
+        },
+        {
+          "tag": "cube_v0.4_h0.001_f50000_r10000",
+          "job": "cube_v0.4_h0.001_f50000_r10000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-25f6fa691d6b"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__tt_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-af9a06db2f20"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-d7d301ec85af"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__ff_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-80627e684de4"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-69a8f7c1a6c1"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r1000",
+          "job": "recovery_v1.2_h0.0001_f2000_r1000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-d181a2c5a7d5"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__tt_27c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-29179c3f435a"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__ss_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-7deee5a93302"
+        },
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-2f5b3dfd3292"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:44:04Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "5c30fea5",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "5c30fea5af809baef458a0b9a766fa1aaafebc92",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "control"
+      ],
+      "submitted_jobs": [
+        "control__sf_-40c-125c",
+        "control__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "control",
+          "job": "control__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-00aeaa75fddb"
+        },
+        {
+          "tag": "control",
+          "job": "control__fs_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-80b757ccc573"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    },
+    {
+      "at_utc": "2026-12-23T10:45:52Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "e4f2fd55",
+        "branch": "feature/issue-680-grid",
+        "dirty": false,
+        "sha_full": "e4f2fd55ba90407785815ba9ff5328fa1ff77040",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-680-grid"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev595+gdf70812348a9",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "submit-only",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "cube_v2_h0.0001_f50000_r10000"
+      ],
+      "submitted_jobs": [
+        "cube_v2_h0.0001_f50000_r10000__sf_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "cube_v2_h0.0001_f50000_r10000",
+          "job": "cube_v2_h0.0001_f50000_r10000__sf_-40c-125c",
+          "exit": 0,
+          "status": "submitted",
+          "job_id": "klt-sim-95489bca50cf"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    }
+  ]
+}

@@ -2,14 +2,14 @@
   "schema_version": 3,
   "engine": "klayout",
   "layout": {
-    "path": "layout/bias_core_settle_flag/bias_core_settle_flag.spice",
+    "path": "layout/bias_core_settle_flag/bias_core_settle_flag.gds",
     "scope": "repo"
   },
   "reference": {
     "path": "layout/bias_core_settle_flag/bias_core_settle_flag.ref.spice",
     "scope": "repo"
   },
-  "top": "BIAS_CORE_SETTLE_FLAG",
+  "top": "bias_core_settle_flag",
   "reference_top": "BIAS_CORE_SETTLE_FLAG",
   "reference_conversion": {
     "form": "subckt-call",
@@ -20,7 +20,7 @@
   "options": {
     "combine_devices": false,
     "combine_devices_per_circuit": null,
-    "combine_devices_max_attempts": 5,
+    "combine_devices_max_attempts": 25,
     "flatten_layout": false,
     "flatten_reference": false,
     "netgen_setup": null,
@@ -29,7 +29,7 @@
     "power_connectivity": null,
     "anchor_top_level_pins": null,
     "strict_top_level_pin_count": false,
-    "compare_mos_flavour": false,
+    "compare_mos_flavour": true,
     "ignore_mos_bulk": false,
     "supply_nets": [
       "GND",
@@ -39,7 +39,8 @@
       "VPWR",
       "VSS"
     ],
-    "finfet_bulk": null
+    "finfet_bulk": null,
+    "normalize_stacks": false
   },
   "hints_applied": null,
   "constant_nets_applied": null,
@@ -53,6 +54,8 @@
     "expected_nets": null,
     "unchecked_expected_pins": [],
     "excluded_pins": [],
+    "well_pin_method": null,
+    "substrate_pin_method": null,
     "findings": [],
     "finding_count": 0
   },
@@ -61,13 +64,78 @@
     "reason": null,
     "device_classes": [],
     "device_count": 0,
+    "inspected_count": 11,
     "findings": [],
     "finding_count": 0
   },
-  "device_parameter_coverage": [],
-  "mismatch_count": 0,
+  "top_level_pin_anchoring": {
+    "enabled": false,
+    "anchored_pin_count": 0
+  },
+  "device_parameter_coverage": [
+    {
+      "class": "nfet__hvi",
+      "device_kind": "mos",
+      "layout_devices": 5,
+      "reference_devices": 5,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    },
+    {
+      "class": "pfet__hvi",
+      "device_kind": "mos",
+      "layout_devices": 6,
+      "reference_devices": 6,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    }
+  ],
+  "mismatches_omitted": false,
+  "mismatch_count": 3,
   "error_count": 0,
-  "category_counts": {},
+  "category_counts": {
+    "topology": 3
+  },
   "category_error_counts": {},
   "counts": {
     "nets": {
@@ -86,6 +154,23 @@
       "matched": 11
     }
   },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [],
+    "layout_only_pins_count": 0,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [],
+    "reference_only_pins_count": 0,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [
+    {
+      "layer": 95,
+      "datatype": 20,
+      "shapes": 11
+    }
+  ],
+  "warnings": [],
   "device_classes": [
     "nfet",
     "pfet",
@@ -106,82 +191,156 @@
     "engine": "klayout",
     "engine_version": "0.30.14",
     "netgen_binary": null,
-    "layout_sha256": "34e333843ea8b904b753d7c9bd6f8d3206295e3d5ed41fee42441128a6554f26",
+    "layout_sha256": "bbbd347463c967b17f106ce9eea87dc55dda6f8c1dbd906b5525a3af363d9485",
     "reference_sha256": "676a85c95b1b2fcc2d757da121694bb6e29c85a82e59e25ae654c28255c454f0",
     "extracted_netlist": null
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
-      "content_hash": "sha256:34e333843ea8b904b753d7c9bd6f8d3206295e3d5ed41fee42441128a6554f26",
-      "role": "netlist"
+      "content_hash": "sha256:bbbd347463c967b17f106ce9eea87dc55dda6f8c1dbd906b5525a3af363d9485",
+      "role": "layout"
     },
     "klayout_version_mismatch": true
   },
-  "mismatches": [],
+  "mismatches": [
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'nfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "nfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pnp'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pnp"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    }
+  ],
   "net_correspondence": [
     {
-      "layout": "BIAS_OK",
+      "layout": "bias_ok",
+      "layout_id": 6,
       "reference": "BIAS_OK",
+      "reference_id": 10,
       "pin": true
     },
     {
       "layout": "NA",
+      "layout_id": 8,
       "reference": "NA",
+      "reference_id": 4,
       "pin": true
     },
     {
-      "layout": "NBTOP",
+      "layout": "nbtop",
+      "layout_id": 7,
       "reference": "NBTOP",
+      "reference_id": 5,
       "pin": true
     },
     {
-      "layout": "NKG",
+      "layout": "nkg",
+      "layout_id": 1,
       "reference": "NKG",
+      "reference_id": 8,
       "pin": true
     },
     {
-      "layout": "NOKL",
+      "layout": "nokl",
+      "layout_id": 2,
       "reference": "NOKL",
+      "reference_id": 7,
       "pin": true
     },
     {
-      "layout": "NOKO",
+      "layout": "noko",
+      "layout_id": 0,
       "reference": "NOKO",
+      "reference_id": 6,
       "pin": true
     },
     {
-      "layout": "NOKX",
+      "layout": "nokx",
+      "layout_id": 3,
       "reference": "NOKX",
+      "reference_id": 9,
       "pin": true
     },
     {
       "layout": "PB",
+      "layout_id": 4,
       "reference": "PB",
+      "reference_id": 3,
       "pin": true
     },
     {
-      "layout": "TOK",
+      "layout": "tok",
+      "layout_id": 9,
       "reference": "TOK",
+      "reference_id": 2,
       "pin": true
     },
     {
-      "layout": "VDD",
+      "layout": "vdd",
+      "layout_id": 5,
       "reference": "VDD",
+      "reference_id": 0,
       "pin": true
     },
     {
-      "layout": "VSS",
+      "layout": "vss",
+      "layout_id": 10,
       "reference": "VSS",
+      "reference_id": 1,
       "pin": true
     }
   ]

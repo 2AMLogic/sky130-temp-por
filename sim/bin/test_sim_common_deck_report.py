@@ -53,7 +53,7 @@ sys.path.insert(0, str(BIN))
 
 import evidence_store  # noqa: E402
 import sim_common as sc  # noqa: E402
-from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, load, make_pdk  # noqa: E402
+from klt_fixture import SharedHelperDefinitionsTests, fake_netlist, into_receipt, load, make_pdk  # noqa: E402
 
 cr = sc.load_corner_run()
 
@@ -230,7 +230,7 @@ class RequireDeckReportTest(unittest.TestCase):
 class AfterSubmitPreparedTest(unittest.TestCase):
     def submit(self, td: str, proc: subprocess.CompletedProcess):
         d = Path(td) / "run" / "batch"
-        with mock.patch.object(sc.subprocess, "run", return_value=proc) as run:
+        with mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(proc)) as run:
             outcome = sc.submit_prepared(d, None, {"decks": [{"id": "u1", "deck": "u1/deck.spice"}]},
                                          "msg", "label")
         return d, outcome, run
@@ -304,7 +304,7 @@ def drive(mod, argv: list[str], proc: subprocess.CompletedProcess, tmp: Path):
     run that should have stopped is caught before it can record anything anywhere.
     """
     printed = io.StringIO()
-    with mock.patch.object(sc.subprocess, "run", return_value=proc) as run, \
+    with mock.patch.object(sc.subprocess, "run", side_effect=into_receipt(proc)) as run, \
             mock.patch.object(evidence_store, "store_or_exit", side_effect=ReachedStore) as store, \
             mock.patch.object(evidence_store, "preflight_or_exit"), \
             mock.patch.object(evidence_store, "STAGE_ROOT", tmp / "stage"), \

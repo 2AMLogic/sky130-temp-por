@@ -1,0 +1,341 @@
+{
+  "schema_version": 4,
+  "netlist": {
+    "path": null,
+    "scope": "external"
+  },
+  "status": "error",
+  "corner_count": 1,
+  "passed": 0,
+  "failed": 0,
+  "errored": 1,
+  "inconclusive": 0,
+  "diagnostic_counts": {
+    "by_code": {
+      "measurement": 2,
+      "measurement_absent": 4,
+      "dc_homotopy_recovery": 1
+    },
+    "by_severity": {
+      "error": 2,
+      "info": 5
+    },
+    "corners_with_diagnostics": 1
+  },
+  "metrics": {
+    "sim__corner__count": 1,
+    "sim__corner__passed_count": 0,
+    "sim__corner__failed_count": 0,
+    "sim__corner__errored_count": 1,
+    "sim__corner__inconclusive_count": 0
+  },
+  "environment": {
+    "engine": "ngspice",
+    "engine_version": "47",
+    "ngspice_binary": "/home/ubuntu/.local/bin/ngspice",
+    "engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******",
+      "binary_sha256": "39ca1adb826660324c3626f72bd946ec40704f0f3fc8e243c623f76e24b3eee2",
+      "probe": "ok",
+      "reason": null
+    },
+    "ngspice_init": {
+      "source": "none",
+      "lines": null,
+      "sha256": null
+    },
+    "models_lib": {
+      "path": null,
+      "scope": "external"
+    },
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "models_lib_sha256_scope": "local",
+    "netlist_sha256": "5b511b11bf271412f3cac7a2612bd0e72857283bd86c064ec1329a1610e45d13",
+    "netlist_sha256_scope": "staged",
+    "netlist_closure": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "5b511b11bf271412f3cac7a2612bd0e72857283bd86c064ec1329a1610e45d13"
+      },
+      {
+        "path": "layout/temp_por_top/pex/records/20261124-092216-9307a231/grid/temp_por_top.pex.spice",
+        "scope": "repo",
+        "sha256": "27086204bda4ba1c65b87aac54d4545fa2c5395f92fc99a17ef1a3e3f410bb47"
+      }
+    ],
+    "max_workers": 1,
+    "ngspice_options": {
+      "reltol": "1e-4"
+    },
+    "netlist_identity": "sha256:8adcd34cbb9abed9845973444a91b9b1439040031c3f0a7250743d2fa219269c",
+    "engine_host": "local",
+    "backend": {
+      "resolved": "local",
+      "source": "flag",
+      "requested": "local"
+    }
+  },
+  "coverage": {
+    "corners_simulated": 1,
+    "measurements_declared": 6,
+    "measurements_with_limits": 0,
+    "unrecognized_limit_keys": [],
+    "schema_version": 1,
+    "known": true,
+    "checked": [],
+    "skipped": [
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_first_fall_v_il\"]/observation",
+        "reason": "unavailable_measurement"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_last_fall_v_il\"]/observation",
+        "reason": "unavailable_measurement"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_last_rise_v_ih\"]/observation",
+        "reason": "unavailable_measurement"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_release_v_ih\"]/observation",
+        "reason": "unavailable_measurement"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"v_resetn_at_30ms\"]/observation",
+        "reason": "unavailable_measurement"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"vdd_at_release\"]/observation",
+        "reason": "unavailable_measurement"
+      }
+    ],
+    "inapplicable": [
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_first_fall_v_il\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_last_fall_v_il\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_last_rise_v_ih\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"t_release_v_ih\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"v_resetn_at_30ms\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"tt/3.300V/-40C\",\"vdd_at_release\"]/limits",
+        "reason": "characterization_without_limits"
+      }
+    ],
+    "unknown": [],
+    "nothing_checked": true,
+    "nothing_checked_reasons": [
+      "characterization_without_limits",
+      "unavailable_measurement"
+    ]
+  },
+  "provenance": {
+    "klt_version": "0.10.10.dev246+gee6e74a21e78",
+    "klt_git_commit": "ee6e74a21e78c4a4903c4823cc376e0f5fd8fba7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ee6e74a21e78c4a4903c4823cc376e0f5fd8fba7",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "--pdk-root flag",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T07:17:36Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130.lib.spice",
+      "content_hash": "sha256:48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:5b511b11bf271412f3cac7a2612bd0e72857283bd86c064ec1329a1610e45d13",
+      "role": "netlist"
+    }
+  },
+  "measurements": [
+    {
+      "name": "t_release_v_ih",
+      "unit": "s",
+      "limits": null,
+      "status": "error",
+      "worst_case": {
+        "corner_id": "tt/3.300V/-40C",
+        "value": null,
+        "margin": null
+      },
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "vdd_at_release",
+      "unit": "V",
+      "limits": null,
+      "status": "error",
+      "worst_case": {
+        "corner_id": "tt/3.300V/-40C",
+        "value": null,
+        "margin": null
+      },
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "t_first_fall_v_il",
+      "unit": "s",
+      "limits": null,
+      "status": "absent",
+      "worst_case": null,
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "t_last_fall_v_il",
+      "unit": "s",
+      "limits": null,
+      "status": "absent",
+      "worst_case": null,
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "t_last_rise_v_ih",
+      "unit": "s",
+      "limits": null,
+      "status": "absent",
+      "worst_case": null,
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "v_resetn_at_30ms",
+      "unit": "V",
+      "limits": null,
+      "status": "absent",
+      "worst_case": null,
+      "min": null,
+      "max": null
+    }
+  ],
+  "corners": [
+    {
+      "corner_id": "tt/3.300V/-40C",
+      "process": "tt",
+      "supply_v": {
+        "vset": 3.3
+      },
+      "temperature_c": -40,
+      "status": "error",
+      "runtime_s": 4.436,
+      "peak_rss_bytes": 185499648,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "t_release_v_ih",
+          "value": null,
+          "unit": "s",
+          "status": "error",
+          "margin": null
+        },
+        {
+          "name": "vdd_at_release",
+          "value": null,
+          "unit": "V",
+          "status": "error",
+          "margin": null
+        },
+        {
+          "name": "t_first_fall_v_il",
+          "value": null,
+          "unit": "s",
+          "status": "absent",
+          "margin": null
+        },
+        {
+          "name": "t_last_fall_v_il",
+          "value": null,
+          "unit": "s",
+          "status": "absent",
+          "margin": null
+        },
+        {
+          "name": "t_last_rise_v_ih",
+          "value": null,
+          "unit": "s",
+          "status": "absent",
+          "margin": null
+        },
+        {
+          "name": "v_resetn_at_30ms",
+          "value": null,
+          "unit": "V",
+          "status": "absent",
+          "margin": null
+        }
+      ],
+      "diagnostics": [
+        {
+          "severity": "error",
+          "code": "measurement",
+          "message": "measurement 't_release_v_ih' produced no value -- ngspice reported: out of interval -- the analysis completed but the target was never reached inside the analysis window (not a simulator failure): lengthen the window, or set `on_unreached: \"null\"` / `optional: true` on this measurement to grade it instead of erroring"
+        },
+        {
+          "severity": "error",
+          "code": "measurement",
+          "message": "measurement 'vdd_at_release' produced no value -- ngspice reported: out of interval -- the analysis completed but the target was never reached inside the analysis window (not a simulator failure): lengthen the window, or set `on_unreached: \"null\"` / `optional: true` on this measurement to grade it instead of erroring"
+        },
+        {
+          "severity": "info",
+          "code": "measurement_absent",
+          "message": "optional measurement 't_first_fall_v_il' produced no value (reported absent; not an error)"
+        },
+        {
+          "severity": "info",
+          "code": "measurement_absent",
+          "message": "optional measurement 't_last_fall_v_il' produced no value (reported absent; not an error)"
+        },
+        {
+          "severity": "info",
+          "code": "measurement_absent",
+          "message": "optional measurement 't_last_rise_v_ih' produced no value (reported absent; not an error)"
+        },
+        {
+          "severity": "info",
+          "code": "measurement_absent",
+          "message": "optional measurement 'v_resetn_at_30ms' produced no value (reported absent; not an error)"
+        },
+        {
+          "severity": "info",
+          "code": "dc_homotopy_recovery",
+          "recovered_via": "dynamic_gmin_stepping",
+          "message": "DC operating point recovered via dynamic gmin stepping"
+        }
+      ],
+      "artifacts": {
+        "log": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-748/sim/build/issue-748/cold/out-short-extracted/tt_3p300V_n40C/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-748/sim/build/issue-748/cold/out-short-extracted/tt_3p300V_n40C/corner.cir"
+      },
+      "monte_carlo": null
+    }
+  ]
+}

@@ -11,8 +11,8 @@
   "dbu_um": 0.001,
   "bbox_um": {
     "x0": -40.0,
-    "y0": -0.15,
-    "x1": 54.165000000000006,
+    "y0": -0.18,
+    "x1": 54.22,
     "y1": 13.17
   },
   "ports": [
@@ -97,16 +97,16 @@
       "generator": "mos_array",
       "cell_name": "kpd",
       "source_path": "gen/kpd.gds",
-      "source_digest": "sha256:1ba56289638ffb650c1cdb91038dbfcddbf6b06142d90151296defbd8a416806",
+      "source_digest": "sha256:ce1a13d252384300a9a0fbcb07abf79ea79425db8c98c7dde054c8a2af80e9ef",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
       },
       "bbox_um": {
-        "x0": -0.125,
-        "y0": -0.15,
-        "x1": 4.965,
-        "y1": 8.97
+        "x0": -0.18,
+        "y0": -0.18,
+        "x1": 5.0200000000000005,
+        "y1": 9.3
       },
       "orientation": "none",
       "placed_cell_name": "kpd__kpd",
@@ -118,16 +118,16 @@
       "generator": "mos_array",
       "cell_name": "ks4",
       "source_path": "gen/ks4.gds",
-      "source_digest": "sha256:f35d748dd45d6d5168d72cc464b5d928cf03d907d9054238235bd06860716f5a",
+      "source_digest": "sha256:6ceb6f8d86476d8d6f6ce68ff099e797a343dd558f764284f4f1cb6c506a37d4",
       "offset_um": {
         "x": 5.84,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": 5.715,
-        "y0": 3.35,
-        "x1": 14.805,
-        "y1": 5.47
+        "x0": 5.66,
+        "y0": 3.32,
+        "x1": 14.86,
+        "y1": 5.800000000000001
       },
       "orientation": "none",
       "placed_cell_name": "ks4__ks4",
@@ -139,16 +139,16 @@
       "generator": "mos_array",
       "cell_name": "ks3",
       "source_path": "gen/ks3.gds",
-      "source_digest": "sha256:a1f58f6c901452f1cda5c799645ef5e737ff1c76c5ea114e5602f477847f135a",
+      "source_digest": "sha256:139924bf6b315f40a3a83ab8e520a777561f17347fd1ff1cee057725c72a27b2",
       "offset_um": {
         "x": 15.68,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": 15.555,
-        "y0": 3.35,
-        "x1": 24.645,
-        "y1": 5.47
+        "x0": 15.5,
+        "y0": 3.32,
+        "x1": 24.7,
+        "y1": 5.800000000000001
       },
       "orientation": "none",
       "placed_cell_name": "ks3__ks3",
@@ -160,16 +160,16 @@
       "generator": "mos_array",
       "cell_name": "ks2",
       "source_path": "gen/ks2.gds",
-      "source_digest": "sha256:9b528f4a6b22084fce0b8ef13d9ba659923d7071d9e84c4e5efbb083f4241532",
+      "source_digest": "sha256:aee4caa7cc94eee6a39cfc32739f3994a5b8727777a781237f178ad524b54fc6",
       "offset_um": {
         "x": 25.52,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": 25.395,
-        "y0": 3.35,
-        "x1": 34.485,
-        "y1": 5.47
+        "x0": 25.34,
+        "y0": 3.32,
+        "x1": 34.54,
+        "y1": 5.800000000000001
       },
       "orientation": "none",
       "placed_cell_name": "ks2__ks2",
@@ -181,16 +181,16 @@
       "generator": "mos_array",
       "cell_name": "ks1",
       "source_path": "gen/ks1.gds",
-      "source_digest": "sha256:d51419185c0b971f3573670336eb819fa7086bd0a8e5586b51eeb07ff932b1a3",
+      "source_digest": "sha256:c06aa913e9a42c737742b0ce116594d4fd10c91b63cbcef26c00ad35fe417f76",
       "offset_um": {
         "x": 35.36,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": 35.235,
-        "y0": 3.35,
-        "x1": 44.325,
-        "y1": 5.47
+        "x0": 35.18,
+        "y0": 3.32,
+        "x1": 44.38,
+        "y1": 5.800000000000001
       },
       "orientation": "none",
       "placed_cell_name": "ks1__ks1",
@@ -202,16 +202,16 @@
       "generator": "mos_array",
       "cell_name": "ks0",
       "source_path": "gen/ks0.gds",
-      "source_digest": "sha256:af563bf2a580e98c004ce0145a0ba22ac8d3abf7a4c4d63923855602c7538825",
+      "source_digest": "sha256:6cc2f2db9c0dcb384795ca044075e87d05bbdac4e38c7e9b9b4bd307e31ad671",
       "offset_um": {
         "x": 45.2,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": 45.075,
-        "y0": 3.35,
-        "x1": 54.165000000000006,
-        "y1": 5.47
+        "x0": 45.02,
+        "y0": 3.32,
+        "x1": 54.22,
+        "y1": 5.800000000000001
       },
       "orientation": "none",
       "placed_cell_name": "ks0__ks0",
@@ -223,16 +223,16 @@
       "generator": "mos_array",
       "cell_name": "kick",
       "source_path": "gen/kick.gds",
-      "source_digest": "sha256:9571e9a65c2876e499ae9477b8c7555b46639dce0315bb534cadb3ce4563e097",
+      "source_digest": "sha256:05f9363f6ef508c9aec4984ceb1e95d7e8a4e6f24380f27574278bb8cc8a9885",
       "offset_um": {
         "x": -1.0,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": -5.965,
-        "y0": 3.35,
-        "x1": -0.875,
-        "y1": 5.47
+        "x0": -6.0200000000000005,
+        "y0": 3.32,
+        "x1": -0.82,
+        "y1": 5.800000000000001
       },
       "orientation": "mirror_x",
       "placed_cell_name": "kick__kick",
@@ -244,16 +244,16 @@
       "generator": "mos_array",
       "cell_name": "kan",
       "source_path": "gen/kan.gds",
-      "source_digest": "sha256:3db486682d0498b3682bd3501261a798930e659b4fede78891ba32fd9e99e122",
+      "source_digest": "sha256:6f4057ecaeedc7a4744d8730114a390599488a36760ae83cc3a43fee08b82f51",
       "offset_um": {
         "x": -14.16,
         "y": 3.0
       },
       "bbox_um": {
-        "x0": -19.125,
-        "y0": 2.85,
-        "x1": -14.035,
-        "y1": 5.970000000000001
+        "x0": -19.18,
+        "y0": 2.82,
+        "x1": -13.98,
+        "y1": 6.300000000000001
       },
       "orientation": "mirror_x",
       "placed_cell_name": "kan__kan",
@@ -265,16 +265,16 @@
       "generator": "mos_array",
       "cell_name": "ka",
       "source_path": "gen/ka.gds",
-      "source_digest": "sha256:f04b06bd8f5cd17dfd60fa356513db88b8cedfc04313c7cebe846848c4596fbf",
+      "source_digest": "sha256:060c9d62dbf5306be789a460ef5b41f20f4f88a72075529590880f80d75634ea",
       "offset_um": {
         "x": -27.0,
         "y": 3.5
       },
       "bbox_um": {
-        "x0": -27.15,
-        "y0": 3.35,
-        "x1": -22.009999999999998,
-        "y1": 5.77
+        "x0": -27.33,
+        "y0": 3.17,
+        "x1": -21.83,
+        "y1": 5.95
       },
       "orientation": "none",
       "placed_cell_name": "ka__ka",
@@ -286,7 +286,7 @@
       "generator": "guard_ring",
       "cell_name": "nwell_tap",
       "source_path": "gen/nwell_tap.gds",
-      "source_digest": "sha256:d9158f3e1fad2acfa587f7d2fd4a83766ee6ee619aa484261d0566e3d4df6ded",
+      "source_digest": "sha256:507367f683fc757d1a2e6bb320c921ef8615aef6dfcc796e2824e4da9bc689cc",
       "offset_um": {
         "x": -29.04,
         "y": 3.08
@@ -813,7 +813,7 @@
         }
       ],
       "routed": true,
-      "route_length_um": 61.980000000000004,
+      "route_length_um": 62.8,
       "status": "routed",
       "landed_on_block": true,
       "legs": [
@@ -845,9 +845,11 @@
               "port": "U0_S"
             }
           ],
-          "routed": false,
-          "route_length_um": null,
-          "reason": "backbone's 0.17um-wide drawn path crosses 2.425um through its own pin's block 'kan' -- more than that pin's own 0.42um edge margin (including 0.085um for the route's own half-width), so the route plows through, or clips the edge of, the block's interior (e.g. a same-facing port pair reaching a pin on the block's far side, crossing another pin on the way, or a connecting jog running close enough alongside the block's own edge that the drawn wire's width still overlaps it) rather than approaching the pin cleanly"
+          "routed": true,
+          "route_length_um": 17.38,
+          "reason": null,
+          "channel_track": 0,
+          "landed_on_block": true
         },
         {
           "pins": [
@@ -862,23 +864,6 @@
           ],
           "routed": true,
           "route_length_um": 44.0,
-          "reason": null,
-          "channel_track": 0,
-          "landed_on_block": true
-        },
-        {
-          "pins": [
-            {
-              "block": "kpd",
-              "port": "U0_S"
-            },
-            {
-              "block": "kan",
-              "port": "U0_S"
-            }
-          ],
-          "routed": true,
-          "route_length_um": 16.560000000000002,
           "reason": null,
           "channel_track": 0,
           "landed_on_block": true
@@ -1023,9 +1008,9 @@
     "block 'ka' is placed 0.00um from block 'nwell_tap' (strategy: explicit), closer than nwell_tap's own declared drc_hints.min_spacing_um of 0.40um"
   ],
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
@@ -1033,7 +1018,14 @@
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
       "ambiguous_sources": [
         "search root: ~/.volare"
-      ]
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null

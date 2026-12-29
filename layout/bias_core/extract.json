@@ -36,6 +36,11 @@
       "shapes": 4
     },
     {
+      "layer": 75,
+      "datatype": 20,
+      "shapes": 52
+    },
+    {
       "layer": 79,
       "datatype": 20,
       "shapes": 4
@@ -1619,7 +1624,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 23,
+      "net_id": 25,
       "pin_index": 0,
       "label_positions_um": [
         {
@@ -1644,7 +1649,7 @@
       "pin": true,
       "device_count": 1,
       "structural_id": null,
-      "net_id": 26,
+      "net_id": 27,
       "pin_index": 1,
       "label_positions_um": [
         {
@@ -1664,7 +1669,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 16,
+      "net_id": 9,
       "pin_index": 2,
       "label_positions_um": [
         {
@@ -1709,7 +1714,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 15,
+      "net_id": 17,
       "pin_index": 4,
       "label_positions_um": [
         {
@@ -1769,7 +1774,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 9,
+      "net_id": 8,
       "pin_index": 6,
       "label_positions_um": [
         {
@@ -1784,7 +1789,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 27,
+      "net_id": 23,
       "pin_index": 7,
       "label_positions_um": [
         {
@@ -1814,7 +1819,7 @@
       "pin": true,
       "device_count": 9,
       "structural_id": null,
-      "net_id": 21,
+      "net_id": 22,
       "pin_index": 9,
       "label_positions_um": [
         {
@@ -1854,7 +1859,7 @@
       "pin": true,
       "device_count": 8,
       "structural_id": null,
-      "net_id": 20,
+      "net_id": 21,
       "pin_index": 10,
       "label_positions_um": [
         {
@@ -1889,7 +1894,7 @@
       "pin": true,
       "device_count": 33,
       "structural_id": null,
-      "net_id": 22,
+      "net_id": 6,
       "pin_index": 11,
       "label_positions_um": [
         {
@@ -1944,7 +1949,7 @@
       "pin": true,
       "device_count": 2,
       "structural_id": null,
-      "net_id": 25,
+      "net_id": 26,
       "pin_index": 12,
       "label_positions_um": [
         {
@@ -2039,7 +2044,7 @@
       "pin": true,
       "device_count": 9,
       "structural_id": null,
-      "net_id": 7,
+      "net_id": 10,
       "pin_index": 14,
       "label_positions_um": [
         {
@@ -2094,7 +2099,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 14,
+      "net_id": 16,
       "pin_index": 16,
       "label_positions_um": [
         {
@@ -2109,7 +2114,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 13,
+      "net_id": 15,
       "pin_index": 17,
       "label_positions_um": [
         {
@@ -2124,7 +2129,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 12,
+      "net_id": 14,
       "pin_index": 18,
       "label_positions_um": [
         {
@@ -2139,7 +2144,7 @@
       "pin": true,
       "device_count": 3,
       "structural_id": null,
-      "net_id": 11,
+      "net_id": 13,
       "pin_index": 19,
       "label_positions_um": [
         {
@@ -2184,7 +2189,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 19,
+      "net_id": 20,
       "pin_index": 21,
       "label_positions_um": [
         {
@@ -2219,7 +2224,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 10,
+      "net_id": 12,
       "pin_index": 22,
       "label_positions_um": [
         {
@@ -2234,7 +2239,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 18,
+      "net_id": 19,
       "pin_index": 23,
       "label_positions_um": [
         {
@@ -2249,7 +2254,7 @@
       "pin": true,
       "device_count": 4,
       "structural_id": null,
-      "net_id": 8,
+      "net_id": 11,
       "pin_index": 24,
       "label_positions_um": [
         {
@@ -2264,7 +2269,7 @@
       "pin": true,
       "device_count": 6,
       "structural_id": null,
-      "net_id": 17,
+      "net_id": 18,
       "pin_index": 25,
       "label_positions_um": [
         {
@@ -2391,7 +2396,7 @@
       "released": false
     },
     "input": {
-      "content_hash": "sha256:3c81a956f53507e8021f2e9ec9dbbeba97d66065e5dfbca8c7053fa2e50d760a",
+      "content_hash": "sha256:3dc60e3fdd07510f043adc077b021ebaa9cd5c00ff2f1010bcae6a3f04646458",
       "role": "layout"
     },
     "klayout_version_mismatch": true
@@ -2407,16 +2412,16 @@
   "timing": {
     "stages": {
       "read_layout": 0.002,
-      "l2n_extract_netlist": 0.015,
-      "device_extraction": 0.057,
+      "l2n_extract_netlist": 0.064,
+      "device_extraction": 0.045,
       "diagnostics": 0.0,
       "unsupported_devices": 0.0,
       "unmodeled_marker_diagnostic": 0.0,
       "netlist_write": 0.001,
       "netlist_hash": 0.0,
-      "netlist_normalized_hash": 0.002
+      "netlist_normalized_hash": 0.001
     },
-    "total_seconds": 0.105,
-    "unattributed_seconds": 0.028
+    "total_seconds": 0.132,
+    "unattributed_seconds": 0.019
   }
 }

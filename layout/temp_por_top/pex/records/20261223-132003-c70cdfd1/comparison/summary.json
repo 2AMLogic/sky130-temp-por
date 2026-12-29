@@ -1,0 +1,444 @@
+{
+  "companion_rows": {
+    "t_first_fall_v_il": {
+      "error": 5,
+      "pass": 40
+    },
+    "t_last_fall_v_il": {
+      "error": 5,
+      "pass": 40
+    },
+    "t_last_rise_v_ih": {
+      "error": 9,
+      "pass": 36
+    },
+    "v_resetn_at_30ms": {
+      "pass": 45
+    }
+  },
+  "corners": 45,
+  "corners_by_class": {
+    "no_release": [
+      "ff/2.970V/27C",
+      "fs/3.300V/-40C",
+      "fs/3.630V/125C",
+      "sf/3.630V/-40C",
+      "sf/3.630V/125C",
+      "sf/3.630V/27C",
+      "ss/2.970V/-40C",
+      "tt/3.630V/-40C",
+      "tt/3.630V/125C"
+    ],
+    "reasserted": [
+      "ff/3.630V/27C",
+      "sf/2.970V/-40C",
+      "sf/2.970V/27C",
+      "sf/3.300V/27C",
+      "ss/3.630V/27C"
+    ],
+    "sustained_release": [
+      "ff/2.970V/-40C",
+      "ff/2.970V/125C",
+      "ff/3.300V/-40C",
+      "ff/3.300V/125C",
+      "ff/3.300V/27C",
+      "ff/3.630V/-40C",
+      "ff/3.630V/125C",
+      "fs/2.970V/-40C",
+      "fs/2.970V/125C",
+      "fs/2.970V/27C",
+      "fs/3.300V/125C",
+      "fs/3.300V/27C",
+      "fs/3.630V/-40C",
+      "fs/3.630V/27C",
+      "sf/2.970V/125C",
+      "sf/3.300V/-40C",
+      "sf/3.300V/125C",
+      "ss/2.970V/125C",
+      "ss/2.970V/27C",
+      "ss/3.300V/-40C",
+      "ss/3.300V/125C",
+      "ss/3.300V/27C",
+      "ss/3.630V/-40C",
+      "ss/3.630V/125C",
+      "tt/2.970V/-40C",
+      "tt/2.970V/125C",
+      "tt/2.970V/27C",
+      "tt/3.300V/-40C",
+      "tt/3.300V/125C",
+      "tt/3.300V/27C",
+      "tt/3.630V/27C"
+    ]
+  },
+  "extracted_leg_class": {
+    "no_release": 9,
+    "reasserted": 5,
+    "sustained_release": 31
+  },
+  "extraction": {
+    "body_bias_status": "biased",
+    "device_count": 154,
+    "layout_content_hash": "sha256:ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813",
+    "model_mismatch_kind": "count_only",
+    "mos_models": {
+      "sky130_fd_pr__nfet_05v0_nvt": 1,
+      "sky130_fd_pr__nfet_g5v0d10v5": 61,
+      "sky130_fd_pr__pfet_g5v0d10v5": 53
+    },
+    "net_count": 71,
+    "netlist_sha256": "bd495bf599409bbf7cfeabfabc93ad67a6e7108621553cd31e6cd03df516e73f"
+  },
+  "fleet": {
+    "grid-2p970/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 33,
+          "exit_code": "4",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-1059d68c7870",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 77,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-0e35177b0e99",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 18,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-3833f7ac767f",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 19,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-b1b06623b98a",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-3p300/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 59,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-a1109c6cac53",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 47,
+          "exit_code": "4",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-a6ee7000f1c8",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 36,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-3a8a80743dda",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 17,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-8cf9f6a78a22",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-3p630/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 107,
+          "exit_code": "4",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-9c7823041237",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 28,
+          "exit_code": "4",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-03641b8e8130",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "failed"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 28,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-e6cee3d14b12",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 28,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-769060205a61",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    },
+    "grid-iq-por/klt-pex.report.json": {
+      "extracted": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 46,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-697a88e916f6",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 32,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-95ea3ecc06fc",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 22,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-7b9602c50354",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 21,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-bac677d9977b",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 25,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-81a72f9fd563",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ],
+      "schematic": [
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 24,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-aee9403c731a",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 22,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-4cf067a4f0f9",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 39,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-2949f9a496aa",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 22,
+          "exit_code": "0",
+          "instance_type": "m6i.4xlarge",
+          "job_id": "klt-sim-4892d89baec5",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        },
+        {
+          "ami_id": "ami-001472b34c8e75632",
+          "elapsed_seconds": 21,
+          "exit_code": "0",
+          "instance_type": "c7i.4xlarge",
+          "job_id": "klt-sim-4cdcf1e816c7",
+          "runner_compatibility": "match",
+          "runner_klt_version": "0.10.0",
+          "state": "done"
+        }
+      ]
+    }
+  },
+  "group_a": {
+    "new_status": {
+      "error": 2,
+      "pass": 22
+    },
+    "total": 24
+  },
+  "group_b": {
+    "iq_new_status": {
+      "pass": 9
+    },
+    "new_status": {
+      "error": 2,
+      "pass": 16
+    },
+    "total": 18
+  },
+  "iq_rows": {
+    "baseline": {
+      "error": 9,
+      "pass": 36
+    },
+    "delta_pct_max": 99.045,
+    "delta_pct_mean": 9.382311111111111,
+    "delta_pct_min": -100.863,
+    "new": {
+      "pass": 45
+    },
+    "total": 45
+  },
+  "ramp_diagnostics_by_side": {
+    "extracted": {
+      "dc_homotopy_recovery": 15,
+      "measurement": 18,
+      "measurement_absent": 89
+    },
+    "schematic": {
+      "dc_homotopy_recovery": 12,
+      "measurement_absent": 90,
+      "singular_matrix": 3
+    }
+  },
+  "ramp_rows": {
+    "baseline": {
+      "error": 42,
+      "pass": 48
+    },
+    "change_vs_rail": {
+      "recovered": 38,
+      "regressed": 14,
+      "unchanged": 38
+    },
+    "new": {
+      "error": 18,
+      "pass": 72
+    },
+    "rail_521": {
+      "error": 42,
+      "pass": 48
+    },
+    "total": 90
+  },
+  "record": "20261223-132003-c70cdfd1",
+  "reports": {
+    "grid-2p970/klt-pex.report.json": {
+      "errored": 10,
+      "failed": 0,
+      "passed": 80,
+      "status": "error"
+    },
+    "grid-3p300/klt-pex.report.json": {
+      "errored": 5,
+      "failed": 0,
+      "passed": 85,
+      "status": "error"
+    },
+    "grid-3p630/klt-pex.report.json": {
+      "errored": 22,
+      "failed": 0,
+      "passed": 68,
+      "status": "error"
+    },
+    "grid-iq-por/klt-pex.report.json": {
+      "errored": 0,
+      "failed": 0,
+      "passed": 45,
+      "status": "pass"
+    }
+  },
+  "schematic_leg_class": {
+    "sustained_release": 45
+  },
+  "schematic_leg_max_rel_drift_vs_rail": 0.0,
+  "ss_corners": {
+    "extracted_leg_class": {
+      "no_release": 1,
+      "reasserted": 1,
+      "sustained_release": 7
+    },
+    "iq_new_status": {
+      "pass": 9
+    },
+    "ramp_new_status": {
+      "error": 2,
+      "pass": 16
+    }
+  }
+}

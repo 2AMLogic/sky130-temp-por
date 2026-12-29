@@ -1,0 +1,80 @@
+{
+  "netlist": "netlist.spice",
+  "backend": "batch",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "tt"
+    ],
+    "supply_v": {
+      "vset": [
+        3.3
+      ]
+    },
+    "temperature_c": [
+      27
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "1u 0.03 0 1e-07"
+  },
+  "measurements": [
+    {
+      "name": "iq_trail_neg",
+      "spice": ".meas tran iq_trail_neg AVG i(bvdd) FROM=0.025 TO=0.03",
+      "unit": "A"
+    },
+    {
+      "name": "vdd_trail",
+      "spice": ".meas tran vdd_trail AVG v(vdd) FROM=0.025 TO=0.03",
+      "unit": "V"
+    },
+    {
+      "name": "resetn_trail",
+      "spice": ".meas tran resetn_trail AVG v(resetn) FROM=0.025 TO=0.03",
+      "unit": "V"
+    }
+  ],
+  "options": {
+    "timeout_s": 3000,
+    "keep_artifacts": true,
+    "waveforms": true,
+    "save_vectors": [
+      "v(xdut.xtemp.na)",
+      "v(xdut.xtemp.nb)",
+      "v(xdut.xtemp.nc)",
+      "v(xdut.xtemp.nt)",
+      "v(xdut.xtemp.nz)",
+      "v(xdut.xtemp.n1)",
+      "v(xdut.xtemp.n2)",
+      "v(xdut.xtemp.m2d)",
+      "v(xdut.xtemp.m3d)",
+      "v(xdut.xtemp.pg)",
+      "v(xdut.xtemp.ptat_trim)",
+      "v(xdut.xtemp.xr1.t1)",
+      "v(xdut.xtemp.xr1.t2)",
+      "v(xdut.xtemp.xr2.t1)",
+      "v(xdut.xtemp.xr2.t2)",
+      "v(xdut.xtemp.xr2trim.t1)",
+      "v(xdut.xtemp.xr2trim.t2)",
+      "v(xdut.xtemp.xriso.t1)",
+      "v(xdut.xtemp.xriso.t2)",
+      "v(xdut.xtemp.xrz.t1)",
+      "v(xdut.xtemp.xrz.t2)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi1.msky130_fd_pr__pfet_g5v0d10v5#sbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#body)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#dbody)",
+      "v(m.xdut.xtemp.xmi2.msky130_fd_pr__pfet_g5v0d10v5#sbody)"
+    ]
+  },
+  "batch": {
+    "runner_version_check": "warn",
+    "capacity_wait_s": 600.0
+  }
+}

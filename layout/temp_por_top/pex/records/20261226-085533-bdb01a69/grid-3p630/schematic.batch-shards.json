@@ -1,0 +1,232 @@
+{
+  "fingerprint": "c7704addb071a703cabc0a1f2c6ab715063b146440d3308724612780b80f8a5b",
+  "hosts": 15,
+  "jobs_prefix": "jobs",
+  "profile": "batch-runner-submit",
+  "region": "us-east-1",
+  "request_sections": {
+    "analysis": "00e2f83cd2ac",
+    "backend": "65329cc8b768",
+    "batch.max_units_per_job": "6b86b273ff34",
+    "corners": "ce2d157610e1",
+    "measurements": "970844b2b433",
+    "models": "a507a29042d3",
+    "netlist": "30ea0406bbcc",
+    "options.keep_artifacts": "b5bea41b6c62",
+    "options.timeout_s": "a176eeb31e60"
+  },
+  "request_sha256": "915d520595a2ad102032edc7c07ba900f65649f17b22ac8350376dd554faa6de",
+  "schema_version": 1,
+  "shards": [
+    {
+      "collected_at": null,
+      "index": 0,
+      "interrupted_at": null,
+      "job_id": "klt-sim-66494504d785",
+      "launch_started_at": "2026-12-26T08:55:42.179241+00:00",
+      "launched_at": "2026-12-26T09:13:48.533148+00:00",
+      "state": "launched",
+      "submitted_at": "2026-12-26T08:55:42.174102+00:00",
+      "units": [
+        "tt/3.630V/-40C"
+      ],
+      "units_sha256": "aca1b9c5f92e323427ec7406fa124d63db1a803315c041ec696bc43ae3875dc6"
+    },
+    {
+      "collected_at": null,
+      "index": 1,
+      "interrupted_at": null,
+      "job_id": "klt-sim-33d1d5b85709",
+      "launch_started_at": "2026-12-26T09:13:52.795769+00:00",
+      "launched_at": null,
+      "state": "submitted",
+      "submitted_at": "2026-12-26T09:13:52.795161+00:00",
+      "units": [
+        "tt/3.630V/27C"
+      ],
+      "units_sha256": "95014cdb477bbf2defd49c5b6953ad016a9ccaf67ecec775dac2516035897ef8"
+    },
+    {
+      "collected_at": null,
+      "index": 2,
+      "interrupted_at": null,
+      "job_id": "klt-sim-467c7e8883d9",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "tt/3.630V/125C"
+      ],
+      "units_sha256": "318f5f625406576f936bd0229b88ffe83969534bda03f860066c5364d9e2dec2"
+    },
+    {
+      "collected_at": null,
+      "index": 3,
+      "interrupted_at": null,
+      "job_id": "klt-sim-0fad17e62d10",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ss/3.630V/-40C"
+      ],
+      "units_sha256": "b3da9aec077a5b4c5a729490e52dfcf2a0332d1b1cafc4d35f66b1e965de32cd"
+    },
+    {
+      "collected_at": null,
+      "index": 4,
+      "interrupted_at": null,
+      "job_id": "klt-sim-d7dc561cee49",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ss/3.630V/27C"
+      ],
+      "units_sha256": "0bda938b438585a3562cd0724f747444818385bd856ff64b68649f386d148fbb"
+    },
+    {
+      "collected_at": null,
+      "index": 5,
+      "interrupted_at": null,
+      "job_id": "klt-sim-7c1a793496f7",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ss/3.630V/125C"
+      ],
+      "units_sha256": "35867b36059e93c9d218c04c6f3ada2fc51ddc6805efe4eadcde931bcdb8566d"
+    },
+    {
+      "collected_at": null,
+      "index": 6,
+      "interrupted_at": null,
+      "job_id": "klt-sim-45e48eee674d",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ff/3.630V/-40C"
+      ],
+      "units_sha256": "8bd3c285c291a73dbfad929a3ef0e7fa5ee6b7b8f97a7fe4dcf062cad6b0dddd"
+    },
+    {
+      "collected_at": null,
+      "index": 7,
+      "interrupted_at": null,
+      "job_id": "klt-sim-45270765f46a",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ff/3.630V/27C"
+      ],
+      "units_sha256": "28f8da7ecf2abdacd6ad8467dc7ae38b2fc3534989221eb4360c8c4757b5fe93"
+    },
+    {
+      "collected_at": null,
+      "index": 8,
+      "interrupted_at": null,
+      "job_id": "klt-sim-c7fdfdfacd54",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "ff/3.630V/125C"
+      ],
+      "units_sha256": "0ad3095071607a25698cdd5f2dd9acb395d80fd0d908635f12fee798fea9a579"
+    },
+    {
+      "collected_at": null,
+      "index": 9,
+      "interrupted_at": null,
+      "job_id": "klt-sim-0e40a7b7b26d",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "sf/3.630V/-40C"
+      ],
+      "units_sha256": "d5a243eebcad8b79b5e54559ee7e971f8769239b8aca15184e7f242ff93f3590"
+    },
+    {
+      "collected_at": null,
+      "index": 10,
+      "interrupted_at": null,
+      "job_id": "klt-sim-c1a2799c8cf2",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "sf/3.630V/27C"
+      ],
+      "units_sha256": "87bd56e81351685f5ea76c0913a45a0a8eecadfd97035a33473a0d92ef568ab8"
+    },
+    {
+      "collected_at": null,
+      "index": 11,
+      "interrupted_at": null,
+      "job_id": "klt-sim-0247ad2ddc06",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "sf/3.630V/125C"
+      ],
+      "units_sha256": "58e2975e767fdcf82bd112e921b024068c5fabfcfb703b51a4555eff7da2f910"
+    },
+    {
+      "collected_at": null,
+      "index": 12,
+      "interrupted_at": null,
+      "job_id": "klt-sim-4bde829717f2",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "fs/3.630V/-40C"
+      ],
+      "units_sha256": "bfeeba7be610cded222eb8f13fa12344eb3db965288bf7b2360a756eaf102b85"
+    },
+    {
+      "collected_at": null,
+      "index": 13,
+      "interrupted_at": null,
+      "job_id": "klt-sim-302951260964",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "fs/3.630V/27C"
+      ],
+      "units_sha256": "f5079ecaf1888b7604b477acd5b0c562648c059c4f2eae0f1bc4ffb0e42224c7"
+    },
+    {
+      "collected_at": null,
+      "index": 14,
+      "interrupted_at": null,
+      "job_id": "klt-sim-6ab357121135",
+      "launch_started_at": null,
+      "launched_at": null,
+      "state": "pending",
+      "submitted_at": null,
+      "units": [
+        "fs/3.630V/125C"
+      ],
+      "units_sha256": "a2a7d1ffdc72114a13c9a6b6697ac5031e2c4035405127f9b53e8978a64d5fea"
+    }
+  ]
+}

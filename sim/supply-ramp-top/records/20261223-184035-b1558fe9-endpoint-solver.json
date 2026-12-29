@@ -1,0 +1,2794 @@
+{
+ "absent_coverage": [
+  "One ramp rate (100 kV/s), the campaign's existing primary rate: this is a cold-start endpoint check at one representative rate under the campaign's solver settings, not ramp-rate coverage (the `supply-ramp` row, no ratified envelope, DR-003 Sec8).",
+  "Two temperature and two supply points (the range endpoints) over five process corners: not a continuous range, no mismatch Monte Carlo, no ll/hh passive-skew axis.",
+  "The interior point (27 C, 3.30 V) and every non-endpoint combination of the rate campaign are outside this envelope; the full 360-point grid is the rate campaign's own record.",
+  "PTAT/CTAT are left open-circuit; no accuracy figure, brown-out, glitch or post-layout behaviour is exercised.",
+  "The klt-graded bounds sample the waveform at its end (or its extremes); release, re-assertion, runt and premature-release counting, the 14-node physicality window, sample-gap and ramp-error resolution guards come from the full-resolution checker (ramp_checker.py) and are recorded per point beside klt's grade. A corner klt passes can still be nonphysical on a node klt does not sample.",
+  "A nonphysical landing at an endpoint is a solver/starting-point observation (#86 lineage), not a demonstrated circuit failure; its disposition is the companion endpoint-solver record, and it stays outside any claim of physical coverage.",
+  "Only the suspect endpoints are re-run; the clean endpoints are not re-graded here.",
+  "Solver variants change integration settings only; none changes the circuit, and none removes the temp_core startup nonphysical-branch behaviour of #86 by construction, so a 'no physical-branch run exists' outcome is possible and is reported as unresolved."
+ ],
+ "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+ "cases": [
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "tt_-40c_2.97v__trtol7",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -48 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "tt_-40c_2.97v",
+   "role": "solver",
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999838968843,
+     "ctat_v": 0.528048838907202,
+     "ptat_v": 1.513934107379916e-05,
+     "vdd_v": 3.63,
+     "vref_v": 1.250454082519978
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.9107722274806495,
+     "max_v": 0.9884235173273273,
+     "min_v": -0.001209136431454681,
+     "post_release_p2p_v": 1.3277912103148992e-10,
+     "release_step_v": -0.0331173819896281,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.0000000000050004e-06,
+    "n_samples": 3194,
+    "physical": {
+     "isup_end_a": -0.001232344434189898,
+     "isup_positive": false,
+     "ok": false,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.391732476035253e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 104,
+    "release_delay_s": 0.002875988302654893,
+    "resetn": {
+     "end_v": 3.261370241356305,
+     "max_during_ramp_v": 0.0798076159727526,
+     "max_v": 3.261370273464289,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002919905627415245,
+     "t_release_s": 0.0029199216926141624,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3194,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 166
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.xr2.t2",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "earlier_attempts": [],
+   "id": "ss_-40c_3.63v__trtol7",
+   "klt_failed": [
+    "isup_end_row_operating_temperature",
+    "isup_end_row_supply"
+   ],
+   "klt_status": "fail",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.210772,
+     "status": "pass",
+     "value": 0.910772
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.210772,
+     "status": "pass",
+     "value": 0.910772
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": -0.00123235,
+     "status": "fail",
+     "value": -0.00123235
+    },
+    "isup_end_row_supply": {
+     "margin": -0.00123235,
+     "status": "fail",
+     "value": -0.00123235
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.8150500000000003,
+     "status": "pass",
+     "value": 3.63005
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.8150500000000003,
+     "status": "pass",
+     "value": 3.63005
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35736999999999997,
+     "status": "pass",
+     "value": 3.26137
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35736999999999997,
+     "status": "pass",
+     "value": 3.26137
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14954999999999985,
+     "status": "pass",
+     "value": 1.25045
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14954999999999985,
+     "status": "pass",
+     "value": 1.25045
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ss_-40c_3.63v",
+   "process": "ss",
+   "role": "solver",
+   "runtime_s": 5.027,
+   "supply_v": 3.63,
+   "temperature_c": -40.0,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999854747665,
+     "ctat_v": 0.7820314432569738,
+     "ptat_v": -2.097402247142084,
+     "vdd_v": 2.97,
+     "vref_v": 1.24895563127534
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8553712698035554,
+     "max_v": 0.9337494960695493,
+     "min_v": -0.04855944330623568,
+     "post_release_p2p_v": 1.2074452548915815e-10,
+     "release_step_v": -0.033520653727948435,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000003266e-06,
+    "n_samples": 3388,
+    "physical": {
+     "isup_end_a": 2.580065221664086e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 3387,
+       "max": -2.086966439896822,
+       "min": -2.097469587460506
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.695945902252429e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 107,
+    "release_delay_s": 0.0020034234016054575,
+    "resetn": {
+     "end_v": 2.67564110212447,
+     "max_during_ramp_v": 0.05755993966211094,
+     "max_v": 2.675663255553979,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002050382860627982,
+     "t_release_s": 0.0020504012224815244,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3388,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 153
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "ff_-40c_2.97v__trtol7",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850199999999998,
+     "status": "pass",
+     "value": 2.97002
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850199999999998,
+     "status": "pass",
+     "value": 2.97002
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ff_-40c_2.97v",
+   "process": "ff",
+   "role": "solver",
+   "runtime_s": 5.429,
+   "supply_v": 2.97,
+   "temperature_c": -40.0,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999856080718,
+     "ctat_v": 0.7820333099343331,
+     "ptat_v": -2.097400234302359,
+     "vdd_v": 3.63,
+     "vref_v": 1.249161753488652
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8569473478788102,
+     "max_v": 0.9345866077765788,
+     "min_v": -0.04855944330623568,
+     "post_release_p2p_v": 1.3587142522197837e-10,
+     "release_step_v": -0.0336844125533573,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3392,
+    "physical": {
+     "isup_end_a": 3.6481795055392966e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 3391,
+       "max": -2.084786800155674,
+       "min": -2.097471905526454
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.3895348519863637e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.3322676295501878e-15,
+    "ramp_ok": true,
+    "ramp_samples": 112,
+    "release_delay_s": 0.0025029734418602363,
+    "resetn": {
+     "end_v": 3.266301069838347,
+     "max_during_ramp_v": 0.05755993966211094,
+     "max_v": 3.266318196472483,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0025468687903801,
+     "t_release_s": 0.002546901992607156,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3392,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 153
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "ff_-40c_3.63v__trtol7",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.64818e-05,
+     "status": "pass",
+     "value": 3.64818e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.64818e-05,
+     "status": "pass",
+     "value": 3.64818e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81509,
+     "status": "pass",
+     "value": 3.63009
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81509,
+     "status": "pass",
+     "value": 3.63009
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ff_-40c_3.63v",
+   "process": "ff",
+   "role": "solver",
+   "runtime_s": 5.33,
+   "supply_v": 3.63,
+   "temperature_c": -40.0,
+   "variant": "trtol7"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969702026759218,
+     "ctat_v": 0.4645126077706823,
+     "ptat_v": 1.87444613461892,
+     "vdd_v": 2.97,
+     "vref_v": 1.257551189708888
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.641895146179594,
+     "max_v": 0.7612039295875404,
+     "min_v": -3.735370885632936e-05,
+     "post_release_p2p_v": 8.347322832946702e-11,
+     "release_step_v": -0.05704216526109984,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 7007,
+    "physical": {
+     "isup_end_a": 1.7482100610135084e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.695183238912892e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 93,
+    "release_delay_s": 0.001699605026815184,
+    "resetn": {
+     "end_v": 2.727425894061593,
+     "max_during_ramp_v": 0.00900517160370896,
+     "max_v": 2.72746968415072,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.001746556859204313,
+     "t_release_s": 0.001746592139474576,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 7007,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 144
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "sf_125c_2.97v__trtol7",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.74821e-05,
+     "status": "pass",
+     "value": 1.74821e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.74821e-05,
+     "status": "pass",
+     "value": 1.74821e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "sf_125c_2.97v",
+   "process": "sf",
+   "role": "solver",
+   "runtime_s": 9.716,
+   "supply_v": 2.97,
+   "temperature_c": 125.0,
+   "variant": "trtol7"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "tt_-40c_2.97v__reltol2e-4",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "tt_-40c_2.97v",
+   "role": "solver",
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999838971095,
+     "ctat_v": 0.7828862116486675,
+     "ptat_v": 1.099650552914222,
+     "vdd_v": 3.63,
+     "vref_v": 1.25045408308574
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.9107722274836076,
+     "max_v": 0.9881734966929834,
+     "min_v": -0.03871365317415709,
+     "post_release_p2p_v": 1.2812328975542187e-10,
+     "release_step_v": -0.0331173819810493,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 5.000000000001531e-06,
+    "n_samples": 3215,
+    "physical": {
+     "isup_end_a": 3.2611777369051356e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.372288225721674e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 84,
+    "release_delay_s": 0.0028759261085066394,
+    "resetn": {
+     "end_v": 3.261370241356735,
+     "max_during_ramp_v": 0.06664324322706489,
+     "max_v": 3.261386761368621,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0029196489907638563,
+     "t_release_s": 0.0029197054294233227,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 3215,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 118
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [
+    {
+     "code": "singular_matrix",
+     "message": "Warning: singular matrix:  check node xdut.xtemp.xr2.t2",
+     "severity": "warning"
+    },
+    {
+     "code": "dc_homotopy_recovery",
+     "message": "DC operating point recovered via dynamic gmin stepping",
+     "severity": "info"
+    }
+   ],
+   "earlier_attempts": [],
+   "id": "ss_-40c_3.63v__reltol2e-4",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.210772,
+     "status": "pass",
+     "value": 0.910772
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.210772,
+     "status": "pass",
+     "value": 0.910772
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.26118e-05,
+     "status": "pass",
+     "value": 3.26118e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.26118e-05,
+     "status": "pass",
+     "value": 3.26118e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81502,
+     "status": "pass",
+     "value": 3.63002
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.81502,
+     "status": "pass",
+     "value": 3.63002
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35736999999999997,
+     "status": "pass",
+     "value": 3.26137
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.35736999999999997,
+     "status": "pass",
+     "value": 3.26137
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14954999999999985,
+     "status": "pass",
+     "value": 1.25045
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14954999999999985,
+     "status": "pass",
+     "value": 1.25045
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "ss_-40c_3.63v",
+   "process": "ss",
+   "role": "solver",
+   "runtime_s": 5.229,
+   "supply_v": 3.63,
+   "temperature_c": -40.0,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "ff_-40c_2.97v__reltol2e-4",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "ff_-40c_2.97v",
+   "role": "solver",
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "ff_-40c_3.63v__reltol2e-4",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "ff_-40c_3.63v",
+   "role": "solver",
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": null,
+   "diagnostics": [
+    {
+     "code": "waveform_too_large",
+     "message": "waveform.raw is 1838351238 bytes, over options.waveform_max_bytes (1073741824); skipped the waveform.raw.json conversion (the raw file is kept at artifacts.raw, measurements are unaffected). To shrink it, set options.waveform_vectors to the signals you want as the waveform (measurements keep every saved vector), or options.save_vectors to also shrink the saved set; changing the run itself, widen t",
+     "severity": "warning"
+    }
+   ],
+   "earlier_attempts": [],
+   "error_class": "error:waveform_too_large",
+   "id": "sf_125c_2.97v__reltol2e-4",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.72585e-05,
+     "status": "pass",
+     "value": 1.72585e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.72585e-05,
+     "status": "pass",
+     "value": 1.72585e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514499999999998,
+     "status": "pass",
+     "value": 2.72745
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514499999999998,
+     "status": "pass",
+     "value": 2.72745
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "ERROR",
+   "point": "sf_125c_2.97v",
+   "process": "sf",
+   "role": "solver",
+   "runtime_s": 259.627,
+   "supply_v": 2.97,
+   "temperature_c": 125.0,
+   "variant": "reltol2e-4"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "tt_-40c_2.97v__tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 256 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "tt_-40c_2.97v",
+   "role": "solver",
+   "variant": "tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "ss_-40c_3.63v__tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed):  pass --require-current-image to refuse instead\\nerror: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "ss_-40c_3.63v",
+   "role": "solver",
+   "variant": "tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999854747424,
+     "ctat_v": 0.7820314432592498,
+     "ptat_v": -2.097402247148401,
+     "vdd_v": 2.97,
+     "vref_v": 1.248955631125319
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8553712698243244,
+     "max_v": 0.9340520024997893,
+     "min_v": -0.0001163266716833621,
+     "post_release_p2p_v": 1.1757239626319915e-10,
+     "release_step_v": -0.033520653732925565,
+     "swings_gt_5mV": 0
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 1.0000000000027348e-06,
+    "n_samples": 15062,
+    "physical": {
+     "isup_end_a": 2.5800652215622747e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 15061,
+       "max": -2.086966460150404,
+       "min": -2.097467920997448
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.708073032394626e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 8.881784197001252e-16,
+    "ramp_ok": true,
+    "ramp_samples": 37,
+    "release_delay_s": 0.0020036099845438964,
+    "resetn": {
+     "end_v": 2.675641102124555,
+     "max_during_ramp_v": 0.05869815088506593,
+     "max_v": 2.675655623802869,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.002050690714867843,
+     "t_release_s": 0.00205102625870029,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15062,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 62
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "ff_-40c_2.97v__tmax1u",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850199999999998,
+     "status": "pass",
+     "value": 2.97002
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850199999999998,
+     "status": "pass",
+     "value": 2.97002
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ff_-40c_2.97v",
+   "process": "ff",
+   "role": "solver",
+   "runtime_s": 12.275,
+   "supply_v": 2.97,
+   "temperature_c": -40.0,
+   "variant": "tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "ff_-40c_3.63v__tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "ff_-40c_3.63v",
+   "role": "solver",
+   "variant": "tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "sf_125c_2.97v__tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 320 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -160 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "sf_125c_2.97v",
+   "role": "solver",
+   "variant": "tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "tt_-40c_2.97v__reltol2e-4-tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): pass --require-current-image to refuse instead\\nerror: 32 vCPU already running + 384 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "tt_-40c_2.97v",
+   "role": "solver",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": null,
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "error_class": "no report",
+   "id": "ss_-40c_3.63v__reltol2e-4-tmax1u",
+   "klt_failed": [],
+   "klt_status": null,
+   "measurements": {},
+   "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 416 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -224 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "point": "ss_-40c_3.63v",
+   "role": "solver",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969999854747114,
+     "ctat_v": 0.7820314432583934,
+     "ptat_v": -2.097402247149814,
+     "vdd_v": 2.97,
+     "vref_v": 1.248955631298243
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.8553712698259761,
+     "max_v": 0.9337919473972862,
+     "min_v": -0.008244158318333816,
+     "post_release_p2p_v": 1.294963025699758e-10,
+     "release_step_v": -0.033520653681079704,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15202,
+    "physical": {
+     "isup_end_a": 2.580065221572351e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 15201,
+       "max": -2.086966414007967,
+       "min": -2.097469524805905
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.71465142827095e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 75,
+    "release_delay_s": 0.002003312364347673,
+    "resetn": {
+     "end_v": 2.675641102124659,
+     "max_during_ramp_v": 0.05877860986973076,
+     "max_v": 2.675664659206252,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0020504588786303822,
+     "t_release_s": 0.002050476014223615,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15202,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 127
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "ff_-40c_2.97v__reltol2e-4-tmax1u",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.73,
+     "status": "pass",
+     "value": 2.97
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.155371,
+     "status": "pass",
+     "value": 0.855371
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 2.58007e-05,
+     "status": "pass",
+     "value": 2.58007e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.4850099999999997,
+     "status": "pass",
+     "value": 2.97001
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.2996399999999997,
+     "status": "pass",
+     "value": 2.67564
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15103999999999984,
+     "status": "pass",
+     "value": 1.24896
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ff_-40c_2.97v",
+   "process": "ff",
+   "role": "solver",
+   "runtime_s": 10.289,
+   "supply_v": 2.97,
+   "temperature_c": -40.0,
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 3.629999856077946,
+     "ctat_v": 0.782033309927194,
+     "ptat_v": -2.097400234307141,
+     "vdd_v": 3.63,
+     "vref_v": 1.249161753581408
+    },
+    "fail_codes": [
+     "nonphysical"
+    ],
+    "ibias": {
+     "end_v": 0.856947347914931,
+     "max_v": 0.9346818994162143,
+     "min_v": -0.0002117411233012151,
+     "post_release_p2p_v": 8.537204276848342e-11,
+     "release_step_v": -0.033684412532775876,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.904,
+     "V_IL": 0.726,
+     "V_MID": 1.815,
+     "V_RUNT": 0.363
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15233,
+    "physical": {
+     "isup_end_a": 3.648179505782059e-05,
+     "isup_positive": true,
+     "ok": false,
+     "violations_after_t0": {
+      "v(ptat)": {
+       "count": 15232,
+       "max": -2.08478678746794,
+       "min": -2.097485081002874
+      }
+     },
+     "violations_at_t0": {
+      "v(ptat)": -2.097468106857842
+     }
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.3783832034094235e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 3.63
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 82,
+    "release_delay_s": 0.0025031351838519043,
+    "resetn": {
+     "end_v": 3.26630106983959,
+     "max_during_ramp_v": 0.05877860986973076,
+     "max_v": 3.266318203515823,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0025469190158859986,
+     "t_release_s": 0.002546937749847497,
+     "vdd_at_release_v": 3.63
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15233,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 140
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 3.63e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "FAIL"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "ff_-40c_3.63v__reltol2e-4-tmax1u",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.07000000000000028,
+     "status": "pass",
+     "value": 3.63
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "ibias_end_row_supply": {
+     "margin": 1.156947,
+     "status": "pass",
+     "value": 0.856947
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 3.64818e-05,
+     "status": "pass",
+     "value": 3.64818e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 3.64818e-05,
+     "status": "pass",
+     "value": 3.64818e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.8150300000000001,
+     "status": "pass",
+     "value": 3.63003
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.815
+     },
+     "margin": 1.8150300000000001,
+     "status": "pass",
+     "value": 3.63003
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.904
+     },
+     "margin": 0.3623000000000003,
+     "status": "pass",
+     "value": 3.2663
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    },
+    "vref_end_row_supply": {
+     "margin": 0.15083999999999986,
+     "status": "pass",
+     "value": 1.24916
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "FAIL",
+   "point": "ff_-40c_3.63v",
+   "process": "ff",
+   "role": "solver",
+   "runtime_s": 10.334,
+   "supply_v": 3.63,
+   "temperature_c": -40.0,
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "check": {
+    "end": {
+     "bias_ok_v": 2.969702026762184,
+     "ctat_v": 0.4645126077743289,
+     "ptat_v": 1.874446134576965,
+     "vdd_v": 2.97,
+     "vref_v": 1.257551189617914
+    },
+    "fail_codes": [],
+    "ibias": {
+     "end_v": 0.6418951461657076,
+     "max_v": 0.7611978856008235,
+     "min_v": -2.634983858162894e-05,
+     "post_release_p2p_v": 4.37732072811059e-11,
+     "release_step_v": -0.05704241248178066,
+     "swings_gt_5mV": 1
+    },
+    "levels_v": {
+     "V_IH": 2.3760000000000003,
+     "V_IL": 0.5940000000000001,
+     "V_MID": 1.485,
+     "V_RUNT": 0.29700000000000004
+    },
+    "max_dt_s": 1.000000000001e-06,
+    "n_samples": 15219,
+    "physical": {
+     "isup_end_a": 1.7482100607272052e-05,
+     "isup_positive": true,
+     "ok": true,
+     "violations_after_t0": {},
+     "violations_at_t0": {}
+    },
+    "por_raw": {
+     "n_fall": 0,
+     "n_rise": 1,
+     "rise_after_ramp_end_censored": true,
+     "t_rise_mid_s": 4.7405392351289164e-05,
+     "vdd_at_rise_resolved": false,
+     "vdd_at_rise_v": 2.97
+    },
+    "ramp_error_v": 1.1102230246251565e-15,
+    "ramp_ok": true,
+    "ramp_samples": 80,
+    "release_delay_s": 0.0017001020715667432,
+    "resetn": {
+     "end_v": 2.727425894060104,
+     "max_during_ramp_v": 0.009005231870607115,
+     "max_v": 2.727472615835997,
+     "n_episodes_returned": 0,
+     "n_mid_down": 0,
+     "n_mid_up": 1,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "released_during_ramp": false,
+     "t_release_mid_s": 0.0017475074639180324,
+     "t_release_s": 0.0017475623472434285,
+     "vdd_at_release_v": 2.97
+    },
+    "resolution_ok": true,
+    "stored_trace": {
+     "agrees_with_full_resolution": true,
+     "full_samples": 15219,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "premature": false,
+     "rows": 122
+    },
+    "t_end_s": 0.0150363,
+    "tramp_s": 2.9700000000000004e-05,
+    "transition_fail_codes": [],
+    "transition_verdict": "PASS",
+    "unresolved_reasons": [],
+    "verdict": "PASS"
+   },
+   "diagnostics": [],
+   "earlier_attempts": [],
+   "id": "sf_125c_2.97v__reltol2e-4-tmax1u",
+   "klt_failed": [],
+   "klt_status": "pass",
+   "measurements": {
+    "bias_ok_end_row_operating_temperature": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "bias_ok_end_row_supply": {
+     "margin": 0.7303000000000002,
+     "status": "pass",
+     "value": 2.9697
+    },
+    "ibias_end_row_operating_temperature": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "ibias_end_row_supply": {
+     "margin": 0.9418949999999999,
+     "status": "pass",
+     "value": 0.641895
+    },
+    "isup_end_row_operating_temperature": {
+     "margin": 1.74821e-05,
+     "status": "pass",
+     "value": 1.74821e-05
+    },
+    "isup_end_row_supply": {
+     "margin": 1.74821e-05,
+     "status": "pass",
+     "value": 1.74821e-05
+    },
+    "por_raw_max_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "por_raw_max_row_supply": {
+     "limits_resolved": {
+      "min": 1.485
+     },
+     "margin": 1.48499,
+     "status": "pass",
+     "value": 2.96999
+    },
+    "resetn_end_row_operating_temperature": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "resetn_end_row_supply": {
+     "limits_resolved": {
+      "min": 2.3760000000000003
+     },
+     "margin": 0.3514299999999997,
+     "status": "pass",
+     "value": 2.72743
+    },
+    "vref_end_row_operating_temperature": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    },
+    "vref_end_row_supply": {
+     "margin": 0.14244999999999997,
+     "status": "pass",
+     "value": 1.25755
+    }
+   },
+   "ngspice": "ngspice-47",
+   "outcome": "PASS",
+   "point": "sf_125c_2.97v",
+   "process": "sf",
+   "role": "solver",
+   "runtime_s": 11.285,
+   "supply_v": 2.97,
+   "temperature_c": 125.0,
+   "variant": "reltol2e-4-tmax1u"
+  }
+ ],
+ "endpoint_record": "20261223-171102-137b59ea-endpoints",
+ "experiment": {
+  "provenance": "schematic",
+  "provenance_source": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch (DUT: design/netlist/temp_por_top.spice, the committed export of design/temp_por_top.sch)",
+  "slug": "supply-ramp-top",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "title": "Assembled temp_por_top supply-ramp behavior across ramp rates and the PVT grid"
+ },
+ "git": {
+  "branch": "feature/issue-616",
+  "dirty": false,
+  "sha": "b1558fe9"
+ },
+ "kind": "dr003-endpoint-solver",
+ "links": {
+  "artifact_manifest": "manifests/artifacts/supply-ramp-top-20261223-184035-b1558fe9-endpoint-solver.manifest.json",
+  "artifact_summary": "manifests/artifacts/supply-ramp-top-20261223-184035-b1558fe9-endpoint-solver.summary.md",
+  "checker": "sim/supply-ramp-top/ramp_checker.py",
+  "decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md",
+  "driver": "sim/supply-ramp-top/run_ramp_campaign.py",
+  "endpoint_record": "sim/supply-ramp-top/records/20261223-171102-137b59ea-endpoints.md",
+  "json": "sim/supply-ramp-top/records/20261223-184035-b1558fe9-endpoint-solver.json",
+  "manifest": "sim/supply-ramp-top/experiment.json",
+  "record": "sim/supply-ramp-top/records/20261223-184035-b1558fe9-endpoint-solver.md",
+  "testbench": "sim/supply-ramp-top/testbench/tb_temp_por_ramp.sch"
+ },
+ "pdk": {
+  "fleet_matches_pin": "match",
+  "fleet_pdk": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "fleet_pdk_jobs": 10,
+  "fleet_pdk_reporting": 10,
+  "installed_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "lib_file": "libs.tech/combined/sky130.lib.spice (resolved on the runner as /opt/pdk/sky130A/...)",
+  "matches_pin": true,
+  "pinned_commit": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+  "root": "<host $PDK_ROOT>",
+  "variant": "sky130A"
+ },
+ "points": {
+  "ff_-40c_2.97v": {
+   "process": "ff",
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  },
+  "ff_-40c_3.63v": {
+   "process": "ff",
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  "sf_125c_2.97v": {
+   "process": "sf",
+   "supply_v": 2.97,
+   "temperature_c": 125.0
+  },
+  "ss_-40c_3.63v": {
+   "process": "ss",
+   "supply_v": 3.63,
+   "temperature_c": -40.0
+  },
+  "tt_-40c_2.97v": {
+   "process": "tt",
+   "supply_v": 2.97,
+   "temperature_c": -40.0
+  }
+ },
+ "reading": {
+  "claim": "Issue #616, DR-013 -- solver/physicality comparison at the suspect endpoints of the assembled-bench DR-003 envelope: the endpoint and its stimulus held fixed while the re-assertion diagnosis's solver discriminators (experiment.json reassert_diagnosis.variants) vary, each a single-corner klt sim request on the same live deck. The per-endpoint verdict (solver/nonphysical artifact | physical design-level failure | physical, single clean release | unresolved) is assigned mechanically by run_ramp_campaign.endpoint_verdict under the re-assertion diagnosis's rules. NOT a spec claim; no ratified ramp envelope exists (DR-003 Sec8).",
+  "decision_record": "spec/decision-records/DR-013-assembled-bench-endpoint-check.md"
+ },
+ "record_id": "20261223-184035-b1558fe9-endpoint-solver",
+ "requests": [
+  {
+   "case": "tt_-40c_2.97v__trtol7",
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -48 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "trtol7"
+  },
+  {
+   "case": "ss_-40c_3.63v__trtol7",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 19,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-e6183b298396",
+   "lifecycle": "spot",
+   "outcome": "fail",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "failed",
+   "variant": "trtol7"
+  },
+  {
+   "case": "ff_-40c_2.97v__trtol7",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 19,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-09ed7c07568c",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "trtol7"
+  },
+  {
+   "case": "ff_-40c_3.63v__trtol7",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 18,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-ded6398fe6a5",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "trtol7"
+  },
+  {
+   "case": "sf_125c_2.97v__trtol7",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 23,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-384b9ea794ab",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "trtol7"
+  },
+  {
+   "case": "tt_-40c_2.97v__reltol2e-4",
+   "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "reltol2e-4"
+  },
+  {
+   "case": "ss_-40c_3.63v__reltol2e-4",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 19,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-260bade5655e",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "reltol2e-4"
+  },
+  {
+   "case": "ff_-40c_2.97v__reltol2e-4",
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "reltol2e-4"
+  },
+  {
+   "case": "ff_-40c_3.63v__reltol2e-4",
+   "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "reltol2e-4"
+  },
+  {
+   "case": "sf_125c_2.97v__reltol2e-4",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 310,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-489ac1ef9a5c",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "reltol2e-4"
+  },
+  {
+   "case": "tt_-40c_2.97v__tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 256 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "tmax1u"
+  },
+  {
+   "case": "ss_-40c_3.63v__tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed):  pass --require-current-image to refuse instead\\nerror: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "tmax1u"
+  },
+  {
+   "case": "ff_-40c_2.97v__tmax1u",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 31,
+   "instance_type": "m6i.4xlarge",
+   "job_id": "klt-sim-f271935f598e",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "tmax1u"
+  },
+  {
+   "case": "ff_-40c_3.63v__tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "tmax1u"
+  },
+  {
+   "case": "sf_125c_2.97v__tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 320 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -160 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "tmax1u"
+  },
+  {
+   "case": "tt_-40c_2.97v__reltol2e-4-tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed): pass --require-current-image to refuse instead\\nerror: 32 vCPU already running + 384 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "case": "ss_-40c_3.63v__reltol2e-4-tmax1u",
+   "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 416 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -224 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "case": "ff_-40c_2.97v__reltol2e-4-tmax1u",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 29,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-0c23224cc833",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "case": "ff_-40c_3.63v__reltol2e-4-tmax1u",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 32,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-c236c3f2874f",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "reltol2e-4-tmax1u"
+  },
+  {
+   "case": "sf_125c_2.97v__reltol2e-4-tmax1u",
+   "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+   "client_pdk_report": {
+    "install": {
+     "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+     "synced": "2026-11-23T06:50:51Z",
+     "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+     "via": "artifact-broker"
+    },
+    "name": "sky130A",
+    "source": "search root: ~/.ciel",
+    "store_layout": "manager_family",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+   },
+   "corner_count": 1,
+   "elapsed_seconds": 40,
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-a9ebc15dafdf",
+   "lifecycle": "spot",
+   "outcome": "pass",
+   "runner_klt_version": "0.10.0",
+   "runner_pdk": {
+    "install": null,
+    "models_staged": false,
+    "root": "/opt/pdk",
+    "stamp_scheme": "sources-sha256",
+    "stamp_scope": "executed",
+    "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+    "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+    "store_layout": "flat",
+    "variant": "sky130A"
+   },
+   "state": "done",
+   "variant": "reltol2e-4-tmax1u"
+  }
+ ],
+ "source_run_id": "20261223-170255-137b59ea",
+ "stimulus": {
+  "construction": "V(VDD) = min(final_supply, rate*t) from a physical 0 V start; ramp duration = final_supply/rate, so each rate is independent of the swept final supply (no fixed-duration confound, gf180 DR-021).",
+  "observation_window": "tstop = 3.63 V / rate + 15 ms hold after the longest ramp of the request. Pilot runs (tt/27C/3.3V and ss/ff/fs/sf at -40 and 125 C, 2.97 V) released 1.7-3.0 ms after POR_RAW rose, so 15 ms of hold is ~5x the slowest pilot release. A point that does not release within the window is reported as 'no_release within window', not as a proven non-release.",
+  "rate_v_per_s": 100000.0,
+  "sample_offset_s": 0.0001,
+  "settle_window_s": 0.001,
+  "tmax_s": 5e-06,
+  "tstop_s": 0.015036299999999999,
+  "vdd_expression": "V(VDD) = min(vf, rate*t) from a physical 0 V start"
+ },
+ "supersedes": null,
+ "timestamp": "2026-12-23T18:40:35Z",
+ "tools": {
+  "fleet_ngspice": "ngspice-47",
+  "fleet_note": "client/runner klt skew accepted with batch.runner_version_check=warn; the runner ignores options.ngspice_init so a netlist-carried `set ng_nomodcheck` is used",
+  "fleet_runner_klt": "0.10.0",
+  "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+  "ngspice": "ngspice-47 : Circuit level simulation program (host; the grid ran on the fleet)",
+  "platform": "Linux 7.0.0-1018-aws x86_64",
+  "python": "3.12.3",
+  "xschem": "XSCHEM V3.4.7",
+  "xschem_note": "only the testbench is netlisted by xschem here; the DUT is spliced from the committed design/netlist/temp_por_top.spice (host xschem leaves expr() parameters unevaluated)"
+ },
+ "variants": {
+  "reltol2e-4": {
+   "description": "Trailing `.options method=gear trtol=50 reltol=2e-4` (tighter relative tolerance; the #86 discriminator of the same name). Also used as an adjacent-rate control (variant use ADDED AFTER the first batch, so that adjacent-rate controls include a physical-branch candidate).",
+   "options": "method=gear trtol=50 reltol=2e-4"
+  },
+  "reltol2e-4-tmax1u": {
+   "added_after_first_batch": true,
+   "description": "ADDED AFTER the first batch (same reason): `reltol2e-4` options combined with maximum time step 1 us.",
+   "options": "method=gear trtol=50 reltol=2e-4",
+   "tmax_s": 1e-06
+  },
+  "tmax1u": {
+   "description": "Same options as base but maximum time step 1 us (5x finer than the source campaign).",
+   "tmax_s": 1e-06
+  },
+  "trtol7": {
+   "description": "Trailing `.options method=gear trtol=7` (tighter local-truncation-error acceptance; the #86 discriminator of the same name).",
+   "options": "method=gear trtol=7"
+  }
+ },
+ "verdicts": {
+  "ff_-40c_2.97v": {
+   "basis": "fewer than two physical+resolved single-release runs at this endpoint (0: none), so physical-branch stability is not demonstrated",
+   "per_case_flags": {
+    "ff_-40c_2.97v__base": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": -0.003034546187822563,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3030,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.002054071322795125,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    },
+    "ff_-40c_2.97v__reltol2e-4": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -32 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "ff_-40c_2.97v__reltol2e-4-tmax1u": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": 2.580065221572351e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 1.000000000001e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 15202,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.002050476014223615,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    },
+    "ff_-40c_2.97v__tmax1u": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": 2.5800652215622747e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 1.0000000000027348e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 15062,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.00205102625870029,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    },
+    "ff_-40c_2.97v__trtol7": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": 2.580065221664086e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 5.000000000003266e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3388,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0020504012224815244,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    }
+   },
+   "verdict": "unresolved"
+  },
+  "ff_-40c_3.63v": {
+   "basis": "fewer than two physical+resolved single-release runs at this endpoint (0: none), so physical-branch stability is not demonstrated",
+   "per_case_flags": {
+    "ff_-40c_3.63v__base": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": -0.0026638619708638242,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.000000000003266e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3027,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0025563959515505275,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    },
+    "ff_-40c_3.63v__reltol2e-4": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 160 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "ff_-40c_3.63v__reltol2e-4-tmax1u": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": 3.648179505782059e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 1.000000000001e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 15233,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.002546937749847497,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    },
+    "ff_-40c_3.63v__tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "ff_-40c_3.63v__trtol7": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": 3.6481795055392966e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3392,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.002546901992607156,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)"
+     ]
+    }
+   },
+   "verdict": "unresolved"
+  },
+  "sf_125c_2.97v": {
+   "basis": "the campaign landing sf_125c_2.97v__base is not clean (sf_125c_2.97v__base: nonphysical node ); 2 physical+resolved runs (sf_125c_2.97v__trtol7, sf_125c_2.97v__reltol2e-4-tmax1u) show one clean release with release-time spread 0.06%; no physical+resolved run fails a transition check",
+   "per_case_flags": {
+    "sf_125c_2.97v__base": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": -0.003540029420370828,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3031,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0017459275425239162,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": []
+    },
+    "sf_125c_2.97v__reltol2e-4": {
+     "error_class": "error:waveform_too_large",
+     "outcome": "ERROR",
+     "usable": false
+    },
+    "sf_125c_2.97v__reltol2e-4-tmax1u": {
+     "fail_codes": [],
+     "isup_end_a": 1.7482100607272052e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 1.000000000001e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 15219,
+     "outcome": "PASS",
+     "physical": true,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0017475623472434285,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": []
+    },
+    "sf_125c_2.97v__tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 64 vCPU already running + 320 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -160 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "sf_125c_2.97v__trtol7": {
+     "fail_codes": [],
+     "isup_end_a": 1.7482100610135084e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 7007,
+     "outcome": "PASS",
+     "physical": true,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.001746592139474576,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": []
+    }
+   },
+   "verdict": "solver/nonphysical artifact"
+  },
+  "ss_-40c_3.63v": {
+   "basis": "fewer than two physical+resolved single-release runs at this endpoint (1: ss_-40c_3.63v__reltol2e-4), so physical-branch stability is not demonstrated",
+   "per_case_flags": {
+    "ss_-40c_3.63v__base": {
+     "fail_codes": [
+      "no_release",
+      "runt_glitch",
+      "nonphysical"
+     ],
+     "isup_end_a": -0.0035051766587206423,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply",
+      "resetn_end_row_operating_temperature",
+      "resetn_end_row_supply",
+      "vref_end_row_operating_temperature",
+      "vref_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 0,
+     "n_runt": 1,
+     "n_samples": 3043,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": null,
+     "transition_fail_codes": [
+      "no_release",
+      "runt_glitch"
+     ],
+     "transition_verdict": "FAIL",
+     "usable": true,
+     "violations": [
+      "v(xdut.xbias.nb)"
+     ]
+    },
+    "ss_-40c_3.63v__reltol2e-4": {
+     "fail_codes": [],
+     "isup_end_a": 3.2611777369051356e-05,
+     "klt_failed": [],
+     "klt_status": "pass",
+     "max_dt_s": 5.000000000001531e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3215,
+     "outcome": "PASS",
+     "physical": true,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0029197054294233227,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": []
+    },
+    "ss_-40c_3.63v__reltol2e-4-tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): tch-fleet-provision.sh launch failed (exit 75): error: 32 vCPU already running + 416 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -224 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "ss_-40c_3.63v__tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed):  pass --require-current-image to refuse instead\\nerror: 48 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -16 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "ss_-40c_3.63v__trtol7": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": -0.001232344434189898,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.0000000000050004e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3194,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0029199216926141624,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": []
+    }
+   },
+   "verdict": "unresolved"
+  },
+  "tt_-40c_2.97v": {
+   "basis": "fewer than two physical+resolved single-release runs at this endpoint (0: none), so physical-branch stability is not demonstrated",
+   "per_case_flags": {
+    "tt_-40c_2.97v__base": {
+     "fail_codes": [
+      "nonphysical"
+     ],
+     "isup_end_a": -0.006262240383460167,
+     "klt_failed": [
+      "isup_end_row_operating_temperature",
+      "isup_end_row_supply"
+     ],
+     "klt_status": "fail",
+     "max_dt_s": 5.000000000003266e-06,
+     "n_reassert": 0,
+     "n_release": 1,
+     "n_runt": 0,
+     "n_samples": 3043,
+     "outcome": "FAIL",
+     "physical": false,
+     "premature": false,
+     "resolved": true,
+     "t_release_s": 0.0022172411665604954,
+     "transition_fail_codes": [],
+     "transition_verdict": "PASS",
+     "usable": true,
+     "violations": [
+      "v(ptat)",
+      "v(xdut.xtemp.nb)"
+     ]
+    },
+    "tt_-40c_2.97v__reltol2e-4": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed):  batch-fleet-provision.sh launch failed (exit 75): error: 96 vCPU already running + 128 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the 0 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "tt_-40c_2.97v__reltol2e-4-tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): pass --require-current-image to refuse instead\\nerror: 32 vCPU already running + 384 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -192 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "tt_-40c_2.97v__tmax1u": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 48 vCPU already running + 256 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -80 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    },
+    "tt_-40c_2.97v__trtol7": {
+     "error_class": "no report",
+     "outcome": "NO JSON (klt failed before a report existed): atch-fleet-provision.sh launch failed (exit 75): error: 80 vCPU already running + 192 vCPU in flight (launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s) of up to 32 vCPU exceeds BATCH_MAX_VCPU=224, and only 0 type(s) fit the -48 vCPU left (floor 2) \\u2014 the spot quota is shared with ci-spot (batch-fleet.md \\u00a7vCPU budget) (image profile sim: shared vCPU budget exceeded) (capacity wait budget of 600s exhausted after 6 launch attempt(s))\",\n    \"code\": \"batch_no_capacity\",\n    \"image_profile\": \"sim\",\n    \"limit\": \"shared_vcpu_budget\",\n    \"pool_error_counts\": {}\n  }\n}\n",
+     "usable": false
+    }
+   },
+   "verdict": "unresolved"
+  }
+ }
+}

@@ -43,9 +43,9 @@
             "direction_deg": 0
           },
           {
-            "name": "nb",
+            "name": "NB",
             "x_um": 83.42,
-            "y_um": 22.36,
+            "y_um": 22.21,
             "layer": {
               "layer": 67,
               "datatype": 20
@@ -76,7 +76,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pg",
+            "name": "PG",
             "x_um": -4.0,
             "y_um": 14.085,
             "layer": {
@@ -87,7 +87,7 @@
             "direction_deg": 180
           },
           {
-            "name": "pb",
+            "name": "PB",
             "x_um": -4.0,
             "y_um": 18.085,
             "layer": {
@@ -98,7 +98,7 @@
             "direction_deg": 180
           },
           {
-            "name": "n2",
+            "name": "N2",
             "x_um": -4.0,
             "y_um": 12.085,
             "layer": {
@@ -109,7 +109,7 @@
             "direction_deg": 180
           },
           {
-            "name": "na",
+            "name": "NA",
             "x_um": -6.415,
             "y_um": 9.0,
             "layer": {
@@ -123,7 +123,7 @@
         "bbox_um": {
           "x0": -6.5,
           "y0": -6.0,
-          "x1": 87.84,
+          "x1": 88.02,
           "y1": 65.17
         }
       }
@@ -169,7 +169,7 @@
       }
     },
     {
-      "id": "dummy_pg",
+      "id": "dummy_PG",
       "cell": {
         "gds_path": "promo_stub.gds",
         "cell_name": "promo_stub",
@@ -189,7 +189,7 @@
       }
     },
     {
-      "id": "dummy_pb",
+      "id": "dummy_PB",
       "cell": {
         "gds_path": "promo_stub.gds",
         "cell_name": "promo_stub",
@@ -209,7 +209,7 @@
       }
     },
     {
-      "id": "dummy_n2",
+      "id": "dummy_N2",
       "cell": {
         "gds_path": "promo_stub.gds",
         "cell_name": "promo_stub",
@@ -229,7 +229,7 @@
       }
     },
     {
-      "id": "dummy_na",
+      "id": "dummy_NA",
       "cell": {
         "gds_path": "promo_stub.gds",
         "cell_name": "promo_stub",
@@ -255,10 +255,10 @@
       "sub",
       "dummy_vdd",
       "dummy_vss",
-      "dummy_pg",
-      "dummy_pb",
-      "dummy_n2",
-      "dummy_na"
+      "dummy_PG",
+      "dummy_PB",
+      "dummy_N2",
+      "dummy_NA"
     ],
     "origins_um": {
       "sub": {
@@ -273,19 +273,19 @@
         "x": -44.0,
         "y": -6.0
       },
-      "dummy_pg": {
+      "dummy_PG": {
         "x": -44.0,
         "y": 14.0
       },
-      "dummy_pb": {
+      "dummy_PB": {
         "x": -44.0,
         "y": 18.0
       },
-      "dummy_n2": {
+      "dummy_N2": {
         "x": -44.0,
         "y": 12.0
       },
-      "dummy_na": {
+      "dummy_NA": {
         "x": -6.415,
         "y": -31.085
       }
@@ -319,53 +319,53 @@
       ]
     },
     {
-      "net": "pg",
+      "net": "PG",
       "pins": [
         {
           "block": "sub",
-          "port": "pg"
+          "port": "PG"
         },
         {
-          "block": "dummy_pg",
+          "block": "dummy_PG",
           "port": "PAD"
         }
       ]
     },
     {
-      "net": "pb",
+      "net": "PB",
       "pins": [
         {
           "block": "sub",
-          "port": "pb"
+          "port": "PB"
         },
         {
-          "block": "dummy_pb",
+          "block": "dummy_PB",
           "port": "PAD"
         }
       ]
     },
     {
-      "net": "n2",
+      "net": "N2",
       "pins": [
         {
           "block": "sub",
-          "port": "n2"
+          "port": "N2"
         },
         {
-          "block": "dummy_n2",
+          "block": "dummy_N2",
           "port": "PAD"
         }
       ]
     },
     {
-      "net": "na",
+      "net": "NA",
       "pins": [
         {
           "block": "sub",
-          "port": "na"
+          "port": "NA"
         },
         {
-          "block": "dummy_na",
+          "block": "dummy_NA",
           "port": "PAD"
         }
       ]

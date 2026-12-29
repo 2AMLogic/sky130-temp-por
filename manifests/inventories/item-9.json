@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "t1-attestation-inventory",
   "t1_item": 9,
-  "description": "Testbenches shipped: every sim/<experiment>/ testbench schematic, experiment manifest and campaign runner, plus the corner runner and the PDK pin (sim/pdk.json is hashed here, so a PDK re-pin drifts this attestation). The cold start is the runner's --dry-run on the smoke experiment: it netlists the testbench with xschem and prints the corner list and one deck, writing nothing under sim/. It does not run ngspice; the full PVT matrices are recorded under sim/*/records/. It needs xschem and the sky130 PDK, which a stock CI runner has not, so the cold start is marked local_only: `klt signoff --attest 9 ... --check` never runs it on any host -- it reports [SKIP] and carries the committed outcome, while still re-hashing every file listed here. Re-attesting (`--attest 9 ... -o`) does run it, as does `python3 sim/bin/corner-run.py sim/bias-core-smoke --dry-run` on its own. See manifests/README.md.",
+  "description": "Testbenches shipped: every sim/<experiment>/ testbench schematic, experiment manifest and campaign runner, plus the corner runner and the PDK pin (sim/pdk.json is hashed here, so a PDK re-pin drifts this attestation). The cold start is the runner's --dry-run on the smoke experiment: it netlists the testbench with xschem and prints the corner list and one deck, writing nothing under sim/. It does not run ngspice; the full PVT matrices are recorded under sim/*/records/. It needs xschem and the sky130 PDK, which a stock CI runner has not, so the cold start is marked local_only: `klt signoff --attest 9 ... --check` never runs it on any host -- it reports [SKIP] and carries the committed outcome, while still re-hashing every file listed here. Re-attesting (`--attest 9 ... -o`) does run it, as does `python3 sim/bin/corner-run.py sim/bias-core-smoke --dry-run` on its own. Item 9 is attested in record format (klayout-tools#5945): re-attest with `--records manifests/attestations/item-9.records -o manifests/attestations/item-9.json`, which renews one content-pinned line per covered file in the records file and writes a judgment envelope that pins only this inventory, so two PRs that edit different covered files merge without touching the envelope. See manifests/README.md.",
   "testbenches": [
     "sim/bias-core-op-branch/run_op_branch.py",
     "sim/bias-core-smoke/experiment.json",
@@ -14,7 +14,13 @@
     "sim/brownout-top/experiment.json",
     "sim/brownout-top/run_brownout_campaign.py",
     "sim/brownout-top/testbench/tb_temp_por_brownout.sch",
+    "sim/dr003-rows-por-chain-check/experiment.json",
+    "sim/dr003-rows-por-chain-check/testbench/tb_por_chain_cold_start.sch",
     "sim/dr003-rows-startup-check/experiment.json",
+    "sim/dr003-rows-temp-core-startup-check/experiment.json",
+    "sim/dr003-rows-temp-core-startup-control/experiment.json",
+    "sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json",
+    "sim/dr003-rows-temp-core-startup-en-delayed-control/experiment.json",
     "sim/glitch-top/experiment.json",
     "sim/glitch-top/run_glitch_campaign.py",
     "sim/glitch-top/testbench/tb_temp_por_glitch.sch",
@@ -66,7 +72,7 @@
     "tools": {
       "ngspice": "46",
       "xschem": "3.4.7",
-      "klt": "0.9.2"
+      "klt": "0.10.14.dev1019+g5e4add8f2ab8"
     }
   }
 }

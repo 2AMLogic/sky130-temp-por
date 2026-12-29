@@ -182,11 +182,26 @@ class AttributionTest(unittest.TestCase):
     def test_a_stop_endpoint_interpolated_across_a_coarse_interval_is_flagged(self):
         t = [0.0, 14.9e-3, 15.0e-3, 15.0e-3 + 102.26e-6]
         w = {"time": t, "v(resetn)": [0.0, 0.0, 2.635, 3.3]}
-        self.assertAlmostEqual(rd.stop_bracket_gap(w, 15.00726e-3), 102.26e-6, places=9)
-        self.assertIsNone(rd.stop_bracket_gap(w, None))
-        self.assertIsNone(rd.stop_bracket_gap(w, 16e-3))  # trace ends inside the window: nothing interpolated
+        cw, end, gap = rd.crop_to_window(w, 15.00726e-3)
+        self.assertAlmostEqual(gap, 102.26e-6, places=9)  # the interval the crop interpolated across, from the same bracket lookup
+        self.assertEqual(end, t[-1])  # the original end travels with the crop
+        self.assertEqual(cw["time"], [0.0, 14.9e-3, 15.0e-3, 15.00726e-3])  # samples at t <= tstop, then the synthetic stop endpoint
+        f = (15.00726e-3 - 15.0e-3) / 102.26e-6
+        self.assertAlmostEqual(cw["v(resetn)"][-1], 2.635 * (1 - f) + 3.3 * f, places=12)
+        self.assertEqual(cw["v(resetn)"][:3], [0.0, 0.0, 2.635])
+        self.assertEqual(w["time"], t)  # the input trace is left intact
+        self.assertEqual(rd.crop_to_window(w, None), (w, None, None))  # unknown stop: nothing cropped
+        self.assertEqual(rd.crop_to_window(w, 16e-3), (w, None, None))  # trace ends inside the window: nothing interpolated
         fine = {"time": [0.0, 14.99e-3, 15.0e-3, 15.005e-3, 15.01e-3], "v(resetn)": [0.0] * 5}
-        self.assertIsNone(rd.stop_bracket_gap(fine, 15.00726e-3))
+        fcw, fend, fgap = rd.crop_to_window(fine, 15.00726e-3)  # interpolated, but across 5 us: inside the checker's limit
+        self.assertIsNone(fgap)
+        self.assertEqual(fend, 15.01e-3)
+        self.assertEqual(fcw["time"], [0.0, 14.99e-3, 15.0e-3, 15.005e-3, 15.00726e-3])
+        exact = {"time": [0.0, 15.0e-3, 15.00726e-3, 15.1e-3], "v(resetn)": [0.0, 0.0, 1.655, 3.3]}
+        ecw, eend, egap = rd.crop_to_window(exact, 15.00726e-3)  # a real sample exactly at the stop: nothing interpolated
+        self.assertIsNone(egap)
+        self.assertEqual(eend, 15.1e-3)
+        self.assertEqual(ecw, {"time": [0.0, 15.0e-3, 15.00726e-3], "v(resetn)": [0.0, 0.0, 1.655]})
 
     def test_partial_coverage_keeps_the_measurement_but_not_the_physical_branch_qualification(self):
         cases = cases_from(self.man, self.engine_following(), {c["id"]: True for c in rd.build_matrix(self.man)})

@@ -50,6 +50,7 @@ import os
 import re
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -262,7 +263,7 @@ def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
     out = []
     for r in reqs:
         d = run_dir / r["tag"]
-        if sim_common.report_usable(d / "report.json") or not (d / "job.json").is_file():
+        if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
             continue
         rc = sim_common.launch_receipt(d)
         job_id = rc["job_id"] if rc else None
@@ -314,7 +315,7 @@ def run_submit_mode(run_dir: Path, meta: dict) -> str:
     return "submit-only" if any(run_dir.glob("*/job.json")) else "blocking"
 
 
-def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: str = "request",
+def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool | Callable[[], bool], *, foreign=None, noun: str = "request",
                    reclaimed_note: str = " (Spot interruption, no corner observed)",
                    no_receipt: str = "its launch receipt names no job id (the launch was refused)") -> dict:
     """Collect ONE launched request for either glitch runner: the attachment result, or ``{"skipped": reason}``.
@@ -322,7 +323,8 @@ def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: s
     The receipt is read, the report judged and the attach published under the request's lock and nowhere else
     (``request_lock``), and both runners collect through this one sequence, so a fix to it reaches both.  ``d`` is the
     request directory, ``name`` its lock identity (a solver unit is locked under its unit name), ``reattach`` attaches
-    again over a usable report; ``noun``, ``reclaimed_note`` and ``no_receipt`` (what a receipt that is gone under the lock says) word the diagnostics and nothing else.  A reclaimed
+    again over a usable report.  A decision that reads the directory must be made under the lock, so ``reattach`` may be a
+    callable, and ``foreign(d, job_id)`` (when given and true) attaches even over a report that reads as reclaimed; ``noun``, ``reclaimed_note`` and ``no_receipt`` (what a receipt that is gone under the lock says) word the diagnostics and nothing else.  A reclaimed
     report is skipped even under ``reattach``: ``--retry-failed`` submits that job again.  The caller chooses what to
     collect and adds its own result identity (``tag`` or ``unit``)."""
     with request_lock(run_dir, name) as held:
@@ -335,9 +337,12 @@ def collect_locked(run_dir: Path, d: Path, name: str, reattach: bool, *, noun: s
             say(f"[skip]   {name}: {no_receipt}")
         elif not job_id:
             say(f"[skip]   {name}: its launch receipt names no job id (the launch was refused)")
+        elif foreign and foreign(d, job_id):
+            return sim_common.attach_submitted(d, job_id)
         elif sim_common.report_interrupted(d / "report.json"):
             say(f"[skip]   {name}: the fleet reclaimed this job{reclaimed_note}; `run --retry-failed` submits it again")
-        elif sim_common.report_usable(d / "report.json") and not reattach:
+        elif sim_common.report_usable(d / "report.json") and not (reattach() if callable(reattach) else reattach) and not sim_common.report_poll_timeout(d / "report.json"):
+            # (a report whose attach ran out of poll budget holds no result: the job is outstanding, so it is attached to again)
             say(f"[skip]   {name}: already collected (--reattach attaches again)")
         else:
             return sim_common.attach_submitted(d, job_id)
@@ -585,6 +590,11 @@ def _launch_locked(args, man: dict, pdk: dict, run_id: str, run_dir: Path, now: 
         if mode != ("submit-only" if args.submit_only else "blocking"):
             raise SystemExit(f"run {run_id} was launched in {mode} mode; a retry cannot switch it "
                              f"({'drop' if mode == 'blocking' else 'add'} --submit-only), or `collect` could not follow its receipts")
+        if mode == "blocking":  # a poll-timed-out blocking request has no receipt for `collect`: attach to its job here
+            for r in reqs:
+                with request_lock(run_dir, r["tag"]) as held:
+                    if held and (run_dir / r["tag"]).is_dir():
+                        sim_common.reattach_polled(run_dir / r["tag"])
         kept = pending_launches(run_dir, reqs)
         for tag in kept:
             say(f"[kept]   {tag}: launched with --submit-only and not collected yet; `collect --run-id {run_id}` attaches to it, a retry would launch it twice")
@@ -948,6 +958,12 @@ def apply_launch_receipt(res: dict, d: Path) -> dict:
         return res
     if rc is None:
         return res
+    if rc["job_id"] and sim_common.report_interrupted(d / "report.json"):
+        # the fleet reclaimed this launched job and klt's report says so: the walk already kept the interruption (outcome, reason, job id and last
+        # observed state) on the row, and nothing is outstanding to attach to -- only a retry resubmits it, so it is not marked for collection
+        if not info.get("job_id"):
+            info["job_id"] = rc["job_id"]
+        return res
     prior = info.get("outcome")
     if rc["job_id"]:
         why = f"LAUNCHED, NOT COLLECTED: fleet job {rc['job_id']} has no report yet (`collect --run-id` attaches to it)"
@@ -1017,7 +1033,7 @@ def cmd_record(args) -> int:
         # The fleet half of the PDK block: the SET of stamps the runners that executed
         # this class's requests reported, with its coverage.  Each request's own stamp and
         # the client-resolved PDK it was submitted with stay beside it under `requests`.
-        pdk_d.update(sim_common.fleet_pdk_fields((q.get("runner_pdk") for q in requests), pin))
+        pdk_d.update(sim_common.fleet_pdk_fields((sim_common.answered_runner_pdk(q) for q in requests), pin))
         cnt = declared_counts(man, cls)
         n_graded = sum(1 for p in points if p["outcome"] != "NOT_COVERED")
         art_manifest, art_summary = evidence_store.store_or_exit(SLUG, record_id, corners_dir) if staged else (None, None)

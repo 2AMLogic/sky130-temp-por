@@ -2,14 +2,14 @@
   "schema_version": 3,
   "engine": "klayout",
   "layout": {
-    "path": "layout/por_comparator/por_comparator.spice",
+    "path": "layout/por_comparator/por_comparator.gds",
     "scope": "repo"
   },
   "reference": {
     "path": "layout/por_comparator/por_comparator.ref.spice",
     "scope": "repo"
   },
-  "top": "POR_COMPARATOR",
+  "top": "por_comparator",
   "reference_top": "POR_COMPARATOR",
   "reference_conversion": {
     "form": "subckt-call",
@@ -20,7 +20,7 @@
   "options": {
     "combine_devices": false,
     "combine_devices_per_circuit": null,
-    "combine_devices_max_attempts": 5,
+    "combine_devices_max_attempts": 25,
     "flatten_layout": false,
     "flatten_reference": false,
     "netgen_setup": null,
@@ -34,7 +34,7 @@
     "power_connectivity": null,
     "anchor_top_level_pins": null,
     "strict_top_level_pin_count": false,
-    "compare_mos_flavour": false,
+    "compare_mos_flavour": true,
     "ignore_mos_bulk": false,
     "supply_nets": [
       "GND",
@@ -44,7 +44,8 @@
       "VPWR",
       "VSS"
     ],
-    "finfet_bulk": null
+    "finfet_bulk": null,
+    "normalize_stacks": false
   },
   "hints_applied": null,
   "constant_nets_applied": null,
@@ -58,6 +59,8 @@
     "expected_nets": null,
     "unchecked_expected_pins": [],
     "excluded_pins": [],
+    "well_pin_method": null,
+    "substrate_pin_method": null,
     "findings": [],
     "finding_count": 0
   },
@@ -66,10 +69,71 @@
     "reason": null,
     "device_classes": [],
     "device_count": 0,
+    "inspected_count": 18,
     "findings": [],
     "finding_count": 0
   },
+  "top_level_pin_anchoring": {
+    "enabled": false,
+    "anchored_pin_count": 0
+  },
   "device_parameter_coverage": [
+    {
+      "class": "nfet__hvi",
+      "device_kind": "mos",
+      "layout_devices": 12,
+      "reference_devices": 12,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    },
+    {
+      "class": "pfet__hvi",
+      "device_kind": "mos",
+      "layout_devices": 6,
+      "reference_devices": 6,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    },
     {
       "class": "res_xhigh_po",
       "device_kind": "resistor",
@@ -95,12 +159,14 @@
       ]
     }
   ],
-  "mismatch_count": 3,
+  "mismatches_omitted": false,
+  "mismatch_count": 6,
   "error_count": 0,
   "category_counts": {
     "device.geometry_not_compared": 1,
     "device.parameter_excluded": 1,
-    "device.placeholder_value": 1
+    "device.placeholder_value": 1,
+    "topology": 3
   },
   "category_error_counts": {},
   "counts": {
@@ -120,6 +186,33 @@
       "matched": 15
     }
   },
+  "pin_set_difference": {
+    "deck_synthesized_layout_pins": [],
+    "layout_only_pins": [
+      "BIAS_OKB",
+      "CMPO",
+      "N1",
+      "NA",
+      "NBG",
+      "SNS",
+      "SNSB",
+      "TN",
+      "VDDA"
+    ],
+    "layout_only_pins_count": 9,
+    "layout_only_pins_truncated": false,
+    "reference_only_pins": [],
+    "reference_only_pins_count": 0,
+    "reference_only_pins_truncated": false
+  },
+  "ignored_layers": [
+    {
+      "layer": 95,
+      "datatype": 20,
+      "shapes": 25
+    }
+  ],
+  "warnings": [],
   "device_classes": [
     "nfet",
     "pfet",
@@ -140,24 +233,24 @@
     "engine": "klayout",
     "engine_version": "0.30.14",
     "netgen_binary": null,
-    "layout_sha256": "e8ffbd454cc910635f9a5490b5b77f2bea49f6210d5133a7e0a06f9d399168ed",
+    "layout_sha256": "11f6246e8826f82b5b387f889d11d1cb80a717d6f6eff99bf2ad8f061c878f56",
     "reference_sha256": "77e4f58ddf8c050d63e0eb0bfb48751998dab8bb7dd2d8a04cd361515b1abb27",
     "extracted_netlist": null
   },
   "provenance": {
-    "klt_version": "0.9.2",
-    "klt_git_commit": "046ba74652fc096bd97071fc3237f7159dd40183",
-    "klt_reinstall_spec": "klayout-tools==0.9.2",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
     "klayout_version": "0.30.14",
     "pdk": null,
     "deck": {
       "name": "sky130",
-      "content_hash": "sha256:36027b82e3b16075e72b8e21775cde47ba7d08b7636efa4b73e9c34732a28efd",
-      "released": true
+      "content_hash": "sha256:cd1b585b69182eb6f9c540b988208779842f9431589af6598e9f3cb8391e4135",
+      "released": false
     },
     "input": {
-      "content_hash": "sha256:e8ffbd454cc910635f9a5490b5b77f2bea49f6210d5133a7e0a06f9d399168ed",
-      "role": "netlist"
+      "content_hash": "sha256:11f6246e8826f82b5b387f889d11d1cb80a717d6f6eff99bf2ad8f061c878f56",
+      "role": "layout"
     },
     "klayout_version_mismatch": true
   },
@@ -240,82 +333,163 @@
       "circuit": null,
       "instance": null,
       "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'nfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "nfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pnp'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pnp"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
     }
   ],
   "net_correspondence": [
     {
       "layout": "BIAS_OK",
+      "layout_id": 8,
       "reference": "BIAS_OK",
+      "reference_id": 4,
       "pin": true
     },
     {
       "layout": "BIAS_OKB",
+      "layout_id": 3,
       "reference": "BIAS_OKB",
+      "reference_id": 6,
       "pin": true
     },
     {
       "layout": "CMPO",
+      "layout_id": 6,
       "reference": "CMPO",
+      "reference_id": 13,
       "pin": true
     },
     {
       "layout": "IBIAS",
+      "layout_id": 0,
       "reference": "IBIAS",
+      "reference_id": 2,
       "pin": true
     },
     {
       "layout": "N1",
+      "layout_id": 2,
       "reference": "N1",
+      "reference_id": 10,
       "pin": true
     },
     {
       "layout": "NA",
+      "layout_id": 9,
       "reference": "NA",
+      "reference_id": 12,
       "pin": true
     },
     {
       "layout": "NBG",
+      "layout_id": 4,
       "reference": "NBG",
+      "reference_id": 7,
       "pin": true
     },
     {
       "layout": "POR_RAW",
+      "layout_id": 7,
       "reference": "POR_RAW",
+      "reference_id": 5,
       "pin": true
     },
     {
       "layout": "SNS",
+      "layout_id": 10,
       "reference": "SNS",
+      "reference_id": 8,
       "pin": true
     },
     {
       "layout": "SNSB",
+      "layout_id": 1,
       "reference": "SNSB",
+      "reference_id": 9,
       "pin": true
     },
     {
       "layout": "TN",
+      "layout_id": 5,
       "reference": "TN",
+      "reference_id": 11,
       "pin": true
     },
     {
       "layout": "VDD",
+      "layout_id": 13,
       "reference": "VDD",
+      "reference_id": 0,
       "pin": true
     },
     {
       "layout": "VDDA",
+      "layout_id": 12,
       "reference": "VDDA",
+      "reference_id": 14,
       "pin": true
     },
     {
       "layout": "VREF",
+      "layout_id": 11,
       "reference": "VREF",
+      "reference_id": 3,
       "pin": true
     },
     {
       "layout": "VSS",
+      "layout_id": 14,
       "reference": "VSS",
+      "reference_id": 1,
       "pin": true
     }
   ]

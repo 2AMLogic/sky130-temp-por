@@ -1,11 +1,14 @@
 {
   "layout": {
-    "netlist": "bias_core_startup.spice",
+    "file": "bias_core_startup.gds",
     "deck": "sky130"
   },
   "reference": {
     "netlist": "bias_core_startup.ref.spice",
     "form": "subckt-call",
     "deck": "sky130"
+  },
+  "options": {
+    "compare_mos_flavour": true
   }
 }

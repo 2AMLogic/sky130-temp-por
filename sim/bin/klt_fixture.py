@@ -21,6 +21,12 @@ live here too -- `load`, `make_pdk` and `fake_netlist` -- with
 directory goes on `sys.path`, the module is not registered), and leaving it local
 keeps an import-policy option off the shared helper.  Every importer puts `sim/bin`
 on `sys.path` before importing this, as `sim_common` requires as well.
+
+Since issue #773 one more helper lives here, `into_receipt`: the submit hands klt its
+`klt.stderr` as a file instead of capturing stderr, so a `subprocess.run` stand-in that
+answers with `CompletedProcess.stderr` has to write it there itself.  Every suite that
+fakes the submit imports it -- the `sim/bin` ones, and the runner suites that reach the
+same submit through their driver (test_replay.py, test_brownout.py).
 """
 from __future__ import annotations
 
@@ -67,6 +73,42 @@ def klt_first(fixture: Path, path: str) -> str:
             f"expected {fixture} to answer `{KLT_VERSION}` to --version, resolved {resolved}, "
             f"got exit {probe.returncode}, stdout {probe.stdout.strip()!r}, stderr {probe.stderr.strip()!r}")
     return path
+
+
+def into_receipt(effect):
+    """`effect` as the submit's `subprocess.run`: a stand-in that also writes klt's stderr into the receipt it is handed.
+
+    Since issue #773 `submit_prepared` captures no stderr.  It opens `klt.stderr` and
+    hands that file to klt as `stderr=`, so what a stand-in returns as
+    `CompletedProcess.stderr` -- or raises as `TimeoutExpired.stderr` -- no longer
+    reaches the receipt: the stand-in must write it there as klt does, or every receipt
+    a suite reads back is empty.  `effect` is what `mock.patch.object(subprocess, "run",
+    ...)` would otherwise have taken as `return_value` or `side_effect`: a
+    `CompletedProcess` to return, an exception to raise, or a callable called with the
+    same arguments.  Patch with `side_effect=into_receipt(effect)`.
+
+    Only a writable `stderr` is written to.  The attach and job-status calls still
+    capture theirs (`capture_output`), so one stand-in answers those as it always did.
+    """
+    def spill(sink, text):
+        if hasattr(sink, "write") and text:
+            sink.write(text.encode() if isinstance(text, str) else text)
+
+    def run(cmd, *args, **kw):
+        sink = kw.get("stderr")
+        if callable(effect):
+            try:
+                got = effect(cmd, *args, **kw)
+            except subprocess.TimeoutExpired as exc:
+                spill(sink, exc.stderr)
+                raise
+            spill(sink, getattr(got, "stderr", None))
+            return got
+        spill(sink, getattr(effect, "stderr", None))
+        if isinstance(effect, BaseException):
+            raise effect
+        return effect
+    return run
 
 
 def load(path: Path, name: str):
@@ -163,7 +205,7 @@ class FixtureSelectionTests:
 
 
 class SharedHelperDefinitionsTests(unittest.TestCase):
-    """`load`, `make_pdk` and `fake_netlist` are each defined once under `sim/bin`: here.
+    """`load`, `make_pdk`, `fake_netlist` and `into_receipt` are each defined once under `sim/bin`: here.
 
     Until issue #717 every suite that needed one carried its own copy -- four `make_pdk`s,
     three campaign loaders and two netlist stand-ins -- and they had already drifted
@@ -185,6 +227,7 @@ class SharedHelperDefinitionsTests(unittest.TestCase):
         "load": {"klt_fixture.py", "test_pdk_pin.py"},
         "make_pdk": {"klt_fixture.py"},
         "fake_netlist": {"klt_fixture.py"},
+        "into_receipt": {"klt_fixture.py"},
     }
 
     def test_each_helper_is_defined_only_where_registered(self):

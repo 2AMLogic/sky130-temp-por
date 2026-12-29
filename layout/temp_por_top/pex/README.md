@@ -38,6 +38,147 @@ relaxed; nothing here edits existing records.
 > ports -- but the parasitic deltas below were not measured against it. PEX
 > was **not** re-run for #643.
 
+> **Grid on the `hvi`-marked top (#454, 2026-12-23).** The stream
+> `../temp_por_top.gds` is now `sha256:ca234a2c...` (#467): every 5 V MOS
+> extracts as `g5v0d10v5`, and `model_mismatch` is `count_only`, the timer
+> capacitor's card count alone. The re-run is in
+> **`records/20261223-132003-c70cdfd1/`**: no `ss` leg aborts, por-Iq 45 of
+> 45 rows, ramp 72 of 90. On the extracted leg RESETn does not release at 9
+> corners and is taken back at 5. The ramp reports read `status: error`, and
+> item 7 stays `unmet`.
+
+> **Fixed-seed re-run (#454, 2026-12-23).** The same three ramp requests
+> with one `.nodeset` line in the testbench are in
+> **`records/20261223-155806-3f830e76/`**. Of the 14 extracted legs that
+> failed unseeded, 9 release and hold under the seed and 5 do not; but 10
+> legs that held unseeded no longer do. The extracted leg's class follows
+> the starting guess at 22 of 45 corners, and the schematic leg is
+> unchanged at all 45. The reports read `status: error`, and item 7 stays
+> `unmet`.
+
+> **Discharged-node re-run (#454, 2026-12-23).** The same three ramp requests
+> with `uic` on the transient and the testbench unchanged are in
+> **`records/20261223-203840-fcec3c14/`**: every node starts at 0 V and no
+> operating point is solved. All 90 legs complete 30 ms; none aborts. On the
+> extracted leg 28 corners release and hold, 6 are taken back and 11 never
+> release, against 31, 5 and 9 from the default start. Extracted PTAT at
+> 30 ms is outside ground and the rail at 12 of 45 corners. The reports read
+> `status: error`, and item 7 stays `unmet`.
+
+> **Tighter-tolerance attempt (#454, 2026-12-24).** The same three ramp
+> requests with `reltol=1e-4` on the testbench's `.options` line are prepared
+> in **`records/20261224-011435-61569929/`**, with a one-corner local
+> pre-flight: ngspice reports the tolerance effective on both legs, the
+> release moves by at most 0.45 % at the two corners that ran, and PTAT at
+> 30 ms moves by volts on the schematic leg. **The grid did not run**: the
+> fleet refused twelve submit attempts with `batch_no_capacity` and admitted
+> one unit of 90. No class table exists for this tolerance, and item 7 stays
+> `unmet`.
+
+> **Second submit window (#454, 2026-12-24).** The same inputs, with four
+> one-corner requests for the corners that fail under every start tried,
+> were submitted again from **`records/20261224-072800-b2f711a8/`**
+> (07:49 to 09:30 UTC, 49 attempts over seven requests): the
+> fleet refused every launch with `batch_no_capacity` and admitted no unit,
+> 40 of the refusals counting 0 vCPU already running. Five admission holds a day old reserve 160 of its
+> 224 vCPU and waiting launches refuse each other in the rest
+> (2AMLogic/2am#10172, 2AMLogic/2am#10101); #454 is parked on those two. No
+> class table exists for this tolerance, and item 7 stays `unmet`.
+
+> **Third submit window (#454, 2026-12-26).** The same inputs, the three
+> rails and the four one-corner requests, were submitted again from
+> **`records/20261226-022900-eb1de212/`**: the fleet admitted 7 of 90 units
+> between 02:50 and 04:19 UTC, each of the 12 refusals counting two durable
+> holds of finished jobs and 7 of them also 1 to 10 other launches with
+> unconfirmed admission (2AMLogic/2am#10251, 2AMLogic/2am#10327; both closed
+> as of 2026-12-26 05:38 UTC, with no launch tried since).
+> Six are schematic legs that release and hold within 0.3 % of the `uic`
+> control while PTAT at 30 ms moves by volts at four of them; a unit takes
+> 41 s to 1209 s at this tolerance. **The seventh is the extracted leg of
+> `sf/3.630V/-40C`, which re-asserts from the discharged start at the
+> default tolerance and releases and holds at `reltol=1e-4`**, with PTAT at
+> 30 ms inside ground and the rail. One of the four corners that fail under
+> every start tried depends on the solver's accuracy; the other 44 extracted
+> legs are unmeasured at this tolerance, and item 7 stays `unmet`.
+
+> **Fourth submit window (#454, 2026-12-26).** The same inputs, read from the
+> third window's record, with the fleet's admissions spent on the three
+> one-corner requests the third window did not reach, one client per corner:
+> 7 of 90 units launched between 08:55 and 10:19 UTC, all 9 refusals again
+> counting two durable holds of finished jobs and other launches in flight.
+> **Extracted `sf/3.630V/125C` releases and holds at `reltol=1e-4`** (release
+> 2.474 ms, RESETn 3.30 V at 30 ms, PTAT +2.07 V) where the `uic` control
+> never releases it. **Extracted `sf/2.970V/-40C` and `fs/3.300V/-40C` are
+> `no_release` at `reltol=1e-4` as at the default tolerance**, RESETn under
+> 20 mV from 1 ms to 30 ms. Two of the four always-failing corners were
+> therefore observed to release at the tighter setting and two do not release
+> at a tolerance ten times tighter either. The runs also differ in worker CPU
+> and, at the cold corners, thread pin, so they do not isolate the tolerance as
+> the cause of this window's recovery. The schematic leg releases and holds at
+> all four corners that ran while PTAT at 30 ms moves by more than 1 V at all
+> four. The other 41 extracted legs have no fleet result at this tolerance (one,
+> `tt/3.300V/27C`, has a local pre-flight measurement at this tolerance, release at 2.80445 ms), and item 7 stays `unmet`.
+
+> **Fifth submit window (#454, 2026-12-26).** The same testbench and rails,
+> with thirteen one-corner requests for the thirteen corners whose `uic` class
+> on the extracted leg is not `sustained_release` and which had no fleet
+> result at this tolerance, submitted from
+> **`records/20261226-172738-cd024157/`**: the three rails first, then the
+> one-corner requests in four chains. The fleet admitted 4 of 90 units
+> between 17:28 and 19:00 UTC, all schematic legs (three `tt` rail shards and
+> `sf/3.630V/27C`), every refusal again counting two durable holds of finished
+> jobs and launches in flight. **No extracted leg ran**, so the fourth
+> window's reading of the four always-failing corners stands. The four
+> schematic legs release and hold within 0.34 % of the `uic` control while
+> PTAT at 30 ms falls to 13 uV and 14 uV at two corners and to 2.02 V below
+> ground at one, and a schematic unit took 245 s to 1069 s against 15 s to
+> 39 s in the control. The other 41 extracted legs have no fleet result, and
+> item 7 stays `unmet`.
+
+> **Sixth submit window (#454, 2026-12-26).** The same seventeen inputs,
+> submitted from **`records/20261226-195408-8c162f5e/`**: the three rails
+> first, then the one-corner requests for the `uic`-failing corners in two
+> rounds of two-client chains, the rails and a third chain having been
+> stopped on a suspicion that the chains were holding capacity against each
+> other. The fleet admitted 18 of 90 units between 19:55 and 21:38 UTC, 8 of
+> them extracted legs. **The tighter tolerance splits
+> those eight**: `tt/3.630V/-40C`, `tt/3.630V/125C`, `sf/3.630V/27C` and
+> `ff/3.300V/27C` were observed to go to `sustained_release` (at the last
+> two the worker CPU changed as well, so their cause is open) with RESETn
+> 2.96 V to 3.32 V and
+> PTAT +1.13 V to +2.02 V at 30 ms where the control reads both at ground;
+> `ss/2.970V/-40C` and `ff/3.630V/-40C` release and are taken back at
+> 26.6 ms and 18.4 ms (`reasserted`); `sf/3.300V/-40C` and `ff/2.970V/-40C`
+> stay `no_release`, the latter with PTAT at 30 ms +11.04 V on a 2.97 V
+> rail. With the third and fourth windows, 12 of the 45 extracted corners
+> have a fleet result at this tolerance: 6 recover, 2 re-assert and 4 do not
+> release; 5 of the 6 recoveries are on the 3.630 V rail and none at
+> 2.970 V. The ten schematic units release and hold within 0.34 %, five of
+> them fleet repeats of earlier windows' units to every digit across a
+> change of worker CPU, while PTAT at 30 ms falls to microvolts or below
+> ground at six corners and is the control's to every digit at three. The
+> four always-failing corners did not run; the other 33 extracted legs have
+> no fleet result, and item 7 stays `unmet`.
+
+> **Seventh submit window (#454, 2026-12-26 to 2026-12-27).** The testbench
+> and rails unchanged and **twenty-eight one-corner requests added**, for the
+> corners whose `uic` class on the extracted leg is `sustained_release`, so
+> that with the thirteen every corner but the four always-failing ones has a
+> one-corner request on file: submitted from
+> **`records/20261226-225259-231d6e00/`**. **The fleet admitted none of the
+> 90 units**: 12 attempts over three requests between 22:53 and 00:19 UTC,
+> 11 refused `batch_no_capacity` after six tries each and one ended by the run.
+> A read-only `status` read, taken six times from 23:56, shows four recurring
+> `armed` `request-` holds, 128 vCPU, job states `done`, `failed` and twice
+> `unknown`, the oldest written on 2026-12-25 02:06 UTC, three of them those of
+> 2AMLogic/2am#10366 (open, operator-held) and a fourth not in its table. The
+> reads do not attribute all the in-flight vCPU of earlier refusals. While the
+> four are held the budget is full
+> at 96 vCPU running, and the inventory read 96 or 112 vCPU in use in 65 of
+> 84 reads while the fleet listed nineteen other clients' sim jobs for the
+> first time. No leg has a new fleet result; the sixth window's reading
+> stands, and item 7 stays `unmet`.
+
 ## What is here
 
 | file | what |
@@ -45,7 +186,9 @@ relaxed; nothing here edits existing records.
 | `temp_por_top.pex.spice` | the raw `klt pex` extraction of `../temp_por_top.gds` (153 devices, 71 nets, 566 R + 210 C parasitic cards), verbatim |
 | `klt-pex.report.json` | the `klt pex` report -- **status `error`**: both schematic legs `pass`, both extracted legs `error` (`ngspice_fatal`, `analysis_started: false`), 3/3 delta rows `error` |
 | `pextb/` | the two `klt sim` testbench requests + netlists (the spec suite, below) |
-| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds |
+| `release_stability.py` | classifies every leg of a `klt pex` or `klt sim` ramp report as `sustained_release`, `reasserted`, `no_release`, `incomplete`, `released_unsettled` or `inconsistent` from the ramp request's rows (#748); `--selftest` runs synthetic reports, `--check` byte-compares a committed table |
+| `reltol/` | the live `reltol=1e-4` submit-window harness (#845): `compare_reltol.py` and `compare_partial.py`, one copy pointed at a record with `--record` instead of copied into every window's record, and under `reltol/fleet/` the fleet helpers that drive a window and place its results, taking the scratch directory, the record and the client pin as parameters instead of carrying a window's values; `--selftest`, `--exercise-on-control`, `test_reltol_harness.py` and `test_fleet_helpers.py` run in CI, and the sixth window's tables are re-derived from it. See [`reltol/README.md`](reltol/README.md) |
+| `records/` | append-only re-runs, where **append-only means new paths only**: a committed file here is never edited, not even by an end-of-file append (see "Correcting a record" below); `records/20261124-092216-9307a231/` is the post-#501 fix record (pilot `pass` + the 5x3x3 fleet grid); `records/20261126-122246-6640c3df/` is the 45-corner ramp grid re-run with the per-rail release thresholds; `records/20261221-193604-4565da46/` is the release-stability companion rows' own check (#748: archived cold control, nominal pilot, synthetic traces); `records/20261223-132003-c70cdfd1/` is the grid on the `hvi`-marked top with the companion rows (#454: por-Iq 45 of 45, ramp 72 of 90, no `ss` abort); `records/20261223-155806-3f830e76/` is the same three ramp requests with a fixed `.nodeset` on the fleet (#454: 9 of the 14 failing extracted legs recover, 10 others regress, schematic leg unchanged); `records/20261223-203840-fcec3c14/` is the same three with `uic`, every node discharged (#454: all 90 legs complete, 28 extracted corners release and hold, 6 re-assert, 11 never release); `records/20261224-011435-61569929/` is the same three with `reltol=1e-4` on the `.options` line (#454: inputs and one-corner pre-flight only; the fleet refused the grid with `batch_no_capacity` and one unit of 90 ran); `records/20261224-072800-b2f711a8/` is the same three and four one-corner requests, second submit window (#454: the fleet again refused every launch and none of 90 ran, 40 of 49 refusals counting 0 vCPU already running; the admission ledger is the blocker, 2AMLogic/2am#10172); `records/20261226-022900-eb1de212/` is the same inputs, third submit window (#454: the fleet admitted 7 of 90 units; six schematic legs release and hold within 0.3 % of the `uic` control while PTAT at 30 ms moves by volts at four, and the extracted leg of `sf/3.630V/-40C` goes from `reasserted` to `sustained_release` with PTAT inside ground and the rail; the other 44 extracted legs are unmeasured; its refusals cite 2AMLogic/2am#10251 and 2AMLogic/2am#10327, both closed as of 2026-12-26 05:38 UTC with no launch tried since); `records/20261226-085533-bdb01a69/` is the same inputs, fourth submit window, with the three always-failing corners the third window did not reach run as one-corner requests (#454: the fleet admitted 7 of 90 units; extracted `sf/3.630V/125C` goes from `no_release` to `sustained_release`, extracted `sf/2.970V/-40C` and `fs/3.300V/-40C` stay `no_release` with RESETn under 20 mV from 1 ms to 30 ms, and the four schematic legs release and hold within 0.33 % while PTAT at 30 ms moves by more than 1 V at all four; the runs also differ from the control in worker CPU and, at the cold corners, thread pin; the other 41 extracted legs have no fleet result, and one of them, `tt/3.300V/27C`, has a local pre-flight measurement at this tolerance, release at 2.80445 ms); `records/20261226-172738-cd024157/` is the same testbench and rails with thirteen one-corner requests for the `uic`-failing corners that had no result at this tolerance, fifth submit window (#454: the fleet admitted 4 of 90 units, all schematic legs, which release and hold within 0.34 % of the `uic` control while PTAT at 30 ms moves at all four and a unit takes 245 s to 1069 s; no extracted leg ran, and the fourth window's reading of the four always-failing corners stands); `records/20261226-195408-8c162f5e/` is the same seventeen inputs, sixth submit window, the rails first and then the one-corner requests in two rounds of two-client chains (#454: the fleet admitted 18 of 90 units between 19:55 and 21:38 UTC, 8 of them extracted legs; extracted `tt/3.630V/-40C`, `tt/3.630V/125C`, `sf/3.630V/27C` and `ff/3.300V/27C` were observed to go to `sustained_release` (at the last two the worker CPU changed as well) with RESETn 2.96 V to 3.32 V and PTAT +1.13 V to +2.02 V at 30 ms where the control reads both at ground, `ss/2.970V/-40C` and `ff/3.630V/-40C` go from `no_release` to `reasserted`, and `sf/3.300V/-40C` and `ff/2.970V/-40C` stay `no_release`, the latter with PTAT at 30 ms +11.04 V on a 2.97 V rail; so 12 of the 45 extracted corners have a fleet result at this tolerance, 6 recover, 2 re-assert and 4 do not; the ten schematic units release and hold within 0.34 %, five as exact fleet repeats of earlier windows' units across a change of worker CPU, while PTAT at 30 ms falls to microvolts or below ground at six corners and is the control's to every digit at three; the four always-failing corners did not run, and the other 33 extracted legs have no fleet result); `records/20261226-225259-231d6e00/` is the same testbench and rails with forty-one one-corner requests, twenty-eight of them new for the corners whose `uic` class is `sustained_release`, seventh submit window (#454: the fleet admitted 0 of 90 units, 12 attempts, 11 refused `batch_no_capacity` and one ended by the run; read-only ledger reads from 23:56 show four recurring armed `request-` holds, 128 vCPU, job states `done`, `failed` and twice `unknown`, three of them in 2AMLogic/2am#10366; no new fleet result, and no corner now depends on a rail being admitted whole) |
 
 ### Correcting a record
 
@@ -81,6 +224,28 @@ physical 0 V start, `V(VDD) = min(vf, rate*t)` at rate 10000 V/s (the
   Rows: `t_release_v_ih`, `vdd_at_release`.
   [Per-rail requests, nominal pilot and rail checks](records/20261126-073411-84645d06/README.md)
   [45-corner fleet run with the per-rail thresholds, compared with the 2.64 V baseline](records/20261126-122246-6640c3df/README.md)
+  **Release-stability companion rows (#748).** The request also carries four
+  `optional` rows, so a value that does not exist is data and not a corner
+  error: `t_first_fall_v_il` and `t_last_fall_v_il` (first and last falling
+  V_IL = 0.2*vf crossing of RESETn), `t_last_rise_v_ih` (last rising V_IH
+  crossing) and `v_resetn_at_30ms` (`FIND v(resetn) AT=0.03`). The window-end
+  row is the completeness probe: ngspice reports `out of interval` for it when
+  the transient stops before 30 ms, so a truncated trace cannot read as a
+  sustained release. The first-crossing rows and the bench are unchanged, and
+  no threshold element is added. Per rail the literals are
+
+  | rail (V) | V_IH = 0.8 x rail (V) | V_IL = 0.2 x rail (V) |
+  |---:|---:|---:|
+  | 2.970 | 2.376 | 0.594 |
+  | 3.300 | 2.640 | 0.66 |
+  | 3.630 | 2.904 | 0.726 |
+
+  `release_stability.py` turns the rows into one verdict per leg
+  (`sustained_release`, `reasserted`, `no_release`, `incomplete`, plus
+  `released_unsettled` for a release that ends between the thresholds without
+  a V_IL fall); both legs are always reported. A re-assertion is reported on
+  an incomplete trace too, since it was observed.
+  [The rows on the archived cold control, the nominal pilot and synthetic traces](records/20261221-193604-4565da46/README.md)
 - `request-iq-por.json` / `tb-iq-por.spice` -- **Iq** (`sim/iq-top`), in the
   `por-iq` state (RESETn forced low by a 0 V `VRST`, disabling `temp_core`):
   trailing-window mean of i(BVDD) over [25, 30] ms, the same window

@@ -1,0 +1,5145 @@
+{
+  "schema_version": 2,
+  "status": "pass",
+  "layout": {
+    "path": "layout/temp_por_top/temp_por_top.gds",
+    "scope": "repo"
+  },
+  "netlist": {
+    "path": "sim/build/issue-748/nominal/pilot.pex.spice",
+    "scope": "repo"
+  },
+  "reference_netlist": {
+    "path": "design/netlist/temp_por_top.spice",
+    "scope": "repo"
+  },
+  "reference_netlist_sha256": "sha256:24adbcf0a0e9907ee159e6d148dcaad5c2c44120d3ab30258799e190020a5c36",
+  "extraction": {
+    "deck": "sky130",
+    "netlist_adaptation": null,
+    "device_count": 154,
+    "net_count": 71,
+    "netlist_sha256": "e5b145a0a69969fc68c83be98ce12c053ef9f123ce7c172936b8adad1a72df24",
+    "model": {
+      "capacitance": "net-to-ground for every net's own (non-coupled) area/perimeter, plus net-to-net for the vertical-overlap coupling `coupling` describes below -- a coupled net pair gets a direct capacitor between their two hub nodes, not just capacitors to the deck's ground/substrate net",
+      "coupling": "vertical overlap (crossover) unconditionally -- where one net's conductor on an adjacent metal level sits directly over another *distinct* net's conductor, that overlap area is charged between the two nets instead of to ground (issue #760) -- plus lateral (same-layer, sidewall) coupling, but only for a net pair naming one of the caller's declared `--critical-net` nets (issue #976): facing-edge length within that layer's own minimum-spacing lookback is charged between the two nets, *additively* (not deducted from either net's substrate fringe term, unlike the vertical case -- a known simplification). Any same-layer pair with neither side named `--critical-net`, and fringe shielding in general, are still not modelled",
+      "resistance": "single lumped series resistance per net, distributed as a star across that net's device terminals (issue #592) -- not a per-segment, distributed RC ladder, *unless* `--distributed-rc` names this net via `--critical-net` (issue #977, Epic #709 Phase 2b): then the net's terminals are ordered along their approximate physical spread and its total R/C is broken into a chain of per-segment resistors (segment length proportional to inter-terminal distance) with a ground capacitor at each terminal node (proportional to its adjacent segment length/2), instead of one star hub -- still an approximation (terminal position is a device-placement proxy, not true per-segment routing geometry), but a strictly finer-grained one than the single-hub star",
+      "frequency": "quasi-static -- one frequency-independent R and C per net; no skin effect, no distributed transmission-line behavior"
+    },
+    "critical_nets": [],
+    "distributed_rc": false,
+    "mom_rlc_override": null,
+    "label_layers": null,
+    "device_models": null,
+    "device_classes": [
+      "nfet",
+      "pfet",
+      "pnp",
+      "sky130_fd_pr__model__cap_mim",
+      "sky130_fd_pr__model__cap_mim_m4",
+      "resistor",
+      "diode_pw2nd_05v5",
+      "diode_pw2nd_05v5_lvt",
+      "diode_pw2nd_05v5_nvt",
+      "diode_pw2nd_11v0",
+      "diode_pd2nw_05v5",
+      "diode_pd2nw_05v5_lvt",
+      "diode_pd2nw_05v5_hvt",
+      "diode_pd2nw_11v0"
+    ],
+    "unsupported_devices": [],
+    "rename_declared_pins": true,
+    "tie_declared_pins": false,
+    "pdk": {
+      "variant": "sky130A",
+      "root": {
+        "path": null,
+        "scope": "external"
+      },
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+    },
+    "substrate_dc_tie": {
+      "resistance_ohm": 1000000000000.0,
+      "mode": "shunt",
+      "nets": [
+        {
+          "net": "vsubs",
+          "device": "Rvsubs_dctie"
+        }
+      ],
+      "node_scope": "global",
+      "reference_node": "0"
+    },
+    "parasitic_integrity": {
+      "short_threshold_ohm": 1.0,
+      "cap_tolerance": {
+        "absolute_ff": 1e-06,
+        "relative": 1e-09
+      },
+      "max_detail_items": 20,
+      "nets_checked": 71,
+      "nets_with_findings": 39,
+      "open_nets": 0,
+      "island_components": 0,
+      "orphan_nodes": 0,
+      "suspicious_resistors": 0,
+      "short_candidates": 0,
+      "capacitance_mismatches": 0,
+      "poly_dominant_nets": 41,
+      "nets": [
+        {
+          "net": "BIAS_OK|bias_ok",
+          "net_id": 23,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 529.430278,
+              "computed_ff": 529.430278,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 3333.6986,
+              "metal_resistance_ohm": 14874.2939,
+              "poly_dead_end_ohm": 3333.6986,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$11.D",
+                "$78.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "BIAS_OKB",
+          "net_id": 38,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 12.841013,
+              "computed_ff": 12.841013,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 1780.3127,
+              "metal_resistance_ohm": 1787.8521,
+              "poly_dead_end_ohm": 1780.3127,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$12.D",
+                "$79.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "CMPO",
+          "net_id": 35,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 8.296924,
+              "computed_ff": 8.296924,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 590.7248,
+              "metal_resistance_ohm": 1665.7809,
+              "poly_dead_end_ohm": 590.7248,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$85.D",
+                "$20.D",
+                "$19.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "CTAT",
+          "net_id": 75,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 25.542966,
+              "computed_ff": 25.542966,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 47.3236,
+              "metal_resistance_ohm": 380.8477,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$154.B",
+                "$61.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "ENB",
+          "net_id": 69,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 20.037678,
+              "computed_ff": 20.037678,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2969.9007,
+              "metal_resistance_ohm": 312.4289,
+              "poly_dead_end_ohm": 2969.9007,
+              "gate_terminal_count": 6,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$99.D",
+                "$45.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "IBIAS|ibias",
+          "net_id": 26,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 172.933549,
+              "computed_ff": 172.933549,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 15115.1184,
+              "metal_resistance_ohm": 2217.0203,
+              "poly_dead_end_ohm": 15115.1184,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 7,
+              "non_gate_terminals": [
+                "$68.D",
+                "$14.D",
+                "$16.D",
+                "$31.D",
+                "$47.S",
+                "$46.D",
+                "$15.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "M1D",
+          "net_id": 80,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 4.704421,
+              "computed_ff": 4.704421,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 512.5217,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$110.S",
+                "$109.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "M2D",
+          "net_id": 77,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 5.555177,
+              "computed_ff": 5.555177,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 519.8685,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$112.S",
+                "$111.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "M3D",
+          "net_id": 82,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.68262,
+              "computed_ff": 3.68262,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 503.7134,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$114.S",
+                "$113.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "N1",
+          "net_id": 17,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 11.326286,
+              "computed_ff": 11.326286,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 9968.9023,
+              "metal_resistance_ohm": 4235.8715,
+              "poly_dead_end_ohm": 9968.9023,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$4.D",
+                "$70.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "N1",
+          "net_id": 42,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 592.380279,
+              "computed_ff": 592.380279,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 886.0871,
+              "metal_resistance_ohm": 8101.8341,
+              "poly_dead_end_ohm": 886.0871,
+              "gate_terminal_count": 3,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$87.D",
+                "$21.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "N1",
+          "net_id": 68,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 14.684328,
+              "computed_ff": 14.684328,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 9968.9023,
+              "metal_resistance_ohm": 1296.0722,
+              "poly_dead_end_ohm": 9968.9023,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$107.D",
+                "$56.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "N2",
+          "net_id": 4,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 64.60138,
+              "computed_ff": 64.60138,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4992.9957,
+              "metal_resistance_ohm": 998.4677,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$145.A",
+                "$71.D",
+                "$5.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "N2",
+          "net_id": 76,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 20.695072,
+              "computed_ff": 20.695072,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 5031.7748,
+              "metal_resistance_ohm": 1415.4003,
+              "poly_dead_end_ohm": 4987.1452,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 4,
+              "non_gate_terminals": [
+                "$151.A",
+                "$108.D",
+                "$59.D",
+                "$57.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NA",
+          "net_id": 16,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 461.872849,
+              "computed_ff": 461.872849,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 7432.0626,
+              "metal_resistance_ohm": 1251.8758,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$116.E",
+                "$64.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NA",
+          "net_id": 30,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 6.054692,
+              "computed_ff": 6.054692,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 1189.588,
+              "metal_resistance_ohm": 215.0087,
+              "poly_dead_end_ohm": 1189.588,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$84.D",
+                "$18.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NA",
+          "net_id": 79,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 27.92772,
+              "computed_ff": 27.92772,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2494.9351,
+              "metal_resistance_ohm": 493.6451,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$110.D",
+                "$154.A",
+                "$130.E"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NB",
+          "net_id": 3,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 28.787383,
+              "computed_ff": 28.787383,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2464.7006,
+              "metal_resistance_ohm": 428.5291,
+              "poly_dead_end_ohm": 2447.6115,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$143.B",
+                "$144.A"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NB",
+          "net_id": 81,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 12.11811,
+              "computed_ff": 12.11811,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2494.9351,
+              "metal_resistance_ohm": 344.0005,
+              "poly_dead_end_ohm": 2450.3055,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$152.A",
+                "$112.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NBG",
+          "net_id": 10,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 6.240576,
+              "computed_ff": 6.240576,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4895.223,
+              "metal_resistance_ohm": 2892.0451,
+              "poly_dead_end_ohm": 4895.223,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$65.D",
+                "$1.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NBG",
+          "net_id": 32,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 8.505772,
+              "computed_ff": 8.505772,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 7462.9593,
+              "metal_resistance_ohm": 186.6073,
+              "poly_dead_end_ohm": 7462.9593,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$13.D",
+                "$15.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NBG",
+          "net_id": 70,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 7.727092,
+              "computed_ff": 7.727092,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 3605.701,
+              "metal_resistance_ohm": 200.1894,
+              "poly_dead_end_ohm": 3605.701,
+              "gate_terminal_count": 3,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$48.D",
+                "$46.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NC|ec",
+          "net_id": 66,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 13.582197,
+              "computed_ff": 13.582197,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 47.3236,
+              "metal_resistance_ohm": 296.2844,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 9,
+              "non_gate_terminals": [
+                "$152.B",
+                "$134.E",
+                "$133.E",
+                "$132.E",
+                "$131.E",
+                "$128.E",
+                "$127.E",
+                "$126.E",
+                "$129.E"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "ND",
+          "net_id": 72,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 7.770502,
+              "computed_ff": 7.770502,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 594.794,
+              "metal_resistance_ohm": 219.6707,
+              "poly_dead_end_ohm": 594.794,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$103.D",
+                "$52.D",
+                "$53.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "ND1",
+          "net_id": 56,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 10.499311,
+              "computed_ff": 10.499311,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 594.794,
+              "metal_resistance_ohm": 205.6201,
+              "poly_dead_end_ohm": 594.794,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$39.D",
+                "$93.D",
+                "$41.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NDG",
+          "net_id": 53,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 21.65554,
+              "computed_ff": 21.65554,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 1497.2627,
+              "metal_resistance_ohm": 175.6497,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$137.B",
+                "$88.D",
+                "$35.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NDGN",
+          "net_id": 60,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 4.762233,
+              "computed_ff": 4.762233,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 340.2105,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$34.D",
+                "$35.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NDGP",
+          "net_id": 61,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 5.388983,
+              "computed_ff": 5.388983,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 341.0577,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$86.D",
+                "$88.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NDL",
+          "net_id": 59,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 24.998257,
+              "computed_ff": 24.998257,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 18783.1771,
+              "metal_resistance_ohm": 182.5019,
+              "poly_dead_end_ohm": 18783.1771,
+              "gate_terminal_count": 3,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$33.D",
+                "$81.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NNAND",
+          "net_id": 57,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.228408,
+              "computed_ff": 3.228408,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 145.0346,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$42.D",
+                "$43.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NR",
+          "net_id": 67,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 9.21338,
+              "computed_ff": 9.21338,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2403.8007,
+              "metal_resistance_ohm": 178.1596,
+              "poly_dead_end_ohm": 2403.8007,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$51.D",
+                "$104.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "NT",
+          "net_id": 27,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 6.783752,
+              "computed_ff": 6.783752,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 3327.7735,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$70.S",
+                "$71.S",
+                "$69.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NT",
+          "net_id": 74,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 20.649336,
+              "computed_ff": 20.649336,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 3005.715,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 6,
+              "non_gate_terminals": [
+                "$106.D",
+                "$107.S",
+                "$107.B",
+                "$108.B",
+                "$108.S",
+                "$55.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NTS",
+          "net_id": 63,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 8.80698,
+              "computed_ff": 8.80698,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 87.7524,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$82.D",
+                "$92.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NZ",
+          "net_id": 5,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 10.837905,
+              "computed_ff": 10.837905,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 8.5445,
+              "metal_resistance_ohm": 983.7615,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$145.B",
+                "$135.A"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "NZ",
+          "net_id": 64,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 7.179027,
+              "computed_ff": 7.179027,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "expected",
+              "cause": "resistor_routing",
+              "poly_resistance_ohm": 47.3236,
+              "metal_resistance_ohm": 13.637,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$151.B",
+                "$142.A"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with no MOS gate leg: the poly is this net's own routing, in every terminal's path (expected for a poly resistor's node)"
+            }
+          }
+        },
+        {
+          "net": "PB",
+          "net_id": 22,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 507.894213,
+              "computed_ff": 507.894213,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 17133.2804,
+              "metal_resistance_ohm": 719.0572,
+              "poly_dead_end_ohm": 17133.2804,
+              "gate_terminal_count": 7,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$2.D",
+                "$67.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PB",
+          "net_id": 78,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 19.199256,
+              "computed_ff": 19.199256,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 12327.2856,
+              "metal_resistance_ohm": 576.6844,
+              "poly_dead_end_ohm": 12327.2856,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$101.D",
+                "$49.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PCAS",
+          "net_id": 71,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 17.229383,
+              "computed_ff": 17.229383,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 6768.8331,
+              "metal_resistance_ohm": 316.0049,
+              "poly_dead_end_ohm": 6768.8331,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$102.D",
+                "$50.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PDN",
+          "net_id": 50,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 36.535351,
+              "computed_ff": 36.535351,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 31305.2951,
+              "metal_resistance_ohm": 144.149,
+              "poly_dead_end_ohm": 31305.2951,
+              "gate_terminal_count": 5,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$32.D",
+                "$80.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PG",
+          "net_id": 21,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 136.258908,
+              "computed_ff": 136.258908,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 9790.446,
+              "metal_resistance_ohm": 783.3395,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 4,
+              "non_gate_terminals": [
+                "$135.B",
+                "$3.D",
+                "$66.D",
+                "$24.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PG",
+          "net_id": 73,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 109.046338,
+              "computed_ff": 109.046338,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 9790.446,
+              "metal_resistance_ohm": 1769.8054,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 5,
+              "non_gate_terminals": [
+                "$54.D",
+                "$142.B",
+                "$105.D",
+                "$100.D",
+                "$58.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PGDG",
+          "net_id": 54,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 18.172588,
+              "computed_ff": 18.172588,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 2087.9875,
+              "metal_resistance_ohm": 263.4281,
+              "poly_dead_end_ohm": 2087.9875,
+              "gate_terminal_count": 4,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$90.D",
+                "$36.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "PGDGB",
+          "net_id": 55,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 9.496553,
+              "computed_ff": 9.496553,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 1189.588,
+              "metal_resistance_ohm": 175.2473,
+              "poly_dead_end_ohm": 1189.588,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$37.D",
+                "$91.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "POR_RAW",
+          "net_id": 31,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 97.661758,
+              "computed_ff": 97.661758,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 590.7248,
+              "metal_resistance_ohm": 2956.2678,
+              "poly_dead_end_ohm": 590.7248,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$89.D",
+                "$22.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "PTAT",
+          "net_id": 83,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 20.535608,
+              "computed_ff": 20.535608,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 47.3236,
+              "metal_resistance_ohm": 566.4905,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$150.A",
+                "$114.D",
+                "$60.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "PTAT_TRIM",
+          "net_id": 65,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.96927,
+              "computed_ff": 3.96927,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "expected",
+              "cause": "resistor_routing",
+              "poly_resistance_ohm": 94.6473,
+              "metal_resistance_ohm": 33.3755,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$150.B",
+                "$153.B"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with no MOS gate leg: the poly is this net's own routing, in every terminal's path (expected for a poly resistor's node)"
+            }
+          }
+        },
+        {
+          "net": "RESETn",
+          "net_id": 52,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 119.300766,
+              "computed_ff": 119.300766,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 8037.3025,
+              "metal_resistance_ohm": 1218.1568,
+              "poly_dead_end_ohm": 8037.3025,
+              "gate_terminal_count": 6,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$98.D",
+                "$115.D",
+                "$44.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "RSTB",
+          "net_id": 58,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 13.958242,
+              "computed_ff": 13.958242,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 890.1564,
+              "metal_resistance_ohm": 446.4638,
+              "poly_dead_end_ohm": 890.1564,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 4,
+              "non_gate_terminals": [
+                "$97.D",
+                "$96.D",
+                "$95.D",
+                "$43.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "SNS",
+          "net_id": 40,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 8.717569,
+              "computed_ff": 8.717569,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 611.8831,
+              "metal_resistance_ohm": 484.0846,
+              "poly_dead_end_ohm": 594.794,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$148.A",
+                "$149.A"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "SNSB",
+          "net_id": 28,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 5.247393,
+              "computed_ff": 5.247393,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 17.0891,
+              "metal_resistance_ohm": 2668.3755,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$30.S",
+                "$147.A",
+                "$148.B"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "TIM",
+          "net_id": 62,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 30.563875,
+              "computed_ff": 30.563875,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 594.794,
+              "metal_resistance_ohm": 189.3261,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 6,
+              "non_gate_terminals": [
+                "$138.B",
+                "$92.D",
+                "$141.B",
+                "$140.B",
+                "$139.B",
+                "$38.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; no dead-end gate poly was measured. The star retained the full poly budget because connectivity for the split could not be established -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "TN",
+          "net_id": 29,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 2.36894,
+              "computed_ff": 2.36894,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 166.7565,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$17.D",
+                "$19.S",
+                "$18.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "TRIP",
+          "net_id": 51,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 12.834447,
+              "computed_ff": 12.834447,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 590.7248,
+              "metal_resistance_ohm": 74.7717,
+              "poly_dead_end_ohm": 590.7248,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$94.D",
+                "$40.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "VDD",
+          "net_id": 6,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 1637.486982,
+              "computed_ff": 1637.486982,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 20869.2702,
+              "metal_resistance_ohm": 411005.4634,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 94,
+              "non_gate_terminals": [
+                "$136.A",
+                "$62.S",
+                "$62.B",
+                "$65.S",
+                "$65.B",
+                "$68.S",
+                "$68.B",
+                "$70.B",
+                "$72.S",
+                "$72.B",
+                "$74.B",
+                "$76.S",
+                "$76.B",
+                "$79.S",
+                "$79.B",
+                "$83.S",
+                "$83.B",
+                "$84.B",
+                "$149.B",
+                "$80.S"
+              ],
+              "details_truncated": true,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "VDDA",
+          "net_id": 43,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.375072,
+              "computed_ff": 3.375072,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 382.9017,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$83.D",
+                "$84.S",
+                "$85.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "VREF|vref",
+          "net_id": 25,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 294.992125,
+              "computed_ff": 294.992125,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 603.3385,
+              "metal_resistance_ohm": 1363.4454,
+              "poly_dead_end_ohm": 594.794,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$146.A",
+                "$63.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "VSS",
+          "net_id": 84,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 1708.422969,
+              "computed_ff": 1708.422969,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 55.8682,
+              "metal_resistance_ohm": 34469.238,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 170,
+              "non_gate_terminals": [
+                "$116.C",
+                "$117.C",
+                "$118.C",
+                "$119.C",
+                "$120.C",
+                "$121.C",
+                "$122.C",
+                "$123.C",
+                "$124.C",
+                "$125.C",
+                "$126.C",
+                "$127.C",
+                "$128.C",
+                "$129.C",
+                "$130.C",
+                "$131.C",
+                "$132.C",
+                "$133.C",
+                "$134.C",
+                "$143.W"
+              ],
+              "details_truncated": true,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "ec",
+          "net_id": 8,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 42.753983,
+              "computed_ff": 42.753983,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 8.5445,
+              "metal_resistance_ohm": 387.184,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 9,
+              "non_gate_terminals": [
+                "$118.E",
+                "$119.E",
+                "$120.E",
+                "$121.E",
+                "$122.E",
+                "$123.E",
+                "$125.E",
+                "$124.E",
+                "$144.B"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "er",
+          "net_id": 2,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 484.395273,
+              "computed_ff": 484.395273,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 8.5445,
+              "metal_resistance_ohm": 738.5698,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$146.B",
+                "$117.E"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "ks1",
+          "net_id": 15,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.026103,
+              "computed_ff": 3.026103,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4984.4511,
+              "metal_resistance_ohm": 525.9996,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$28.D",
+                "$29.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "ks2",
+          "net_id": 14,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.026103,
+              "computed_ff": 3.026103,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4984.4511,
+              "metal_resistance_ohm": 525.9996,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$27.D",
+                "$28.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "ks3",
+          "net_id": 13,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.026103,
+              "computed_ff": 3.026103,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4984.4511,
+              "metal_resistance_ohm": 525.9996,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$26.D",
+                "$27.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "ks4",
+          "net_id": 12,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 3.026103,
+              "computed_ff": 3.026103,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4984.4511,
+              "metal_resistance_ohm": 525.9996,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$25.D",
+                "$26.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "nbtop",
+          "net_id": 1,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 528.928494,
+              "computed_ff": 528.928494,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4992.9957,
+              "metal_resistance_ohm": 1039.7848,
+              "poly_dead_end_ohm": 4984.4511,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$143.A",
+                "$62.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "nkg",
+          "net_id": 20,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 352.073999,
+              "computed_ff": 352.073999,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 3042.4055,
+              "metal_resistance_ohm": 5113.5339,
+              "poly_dead_end_ohm": 3042.4055,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$6.D",
+                "$25.S"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "nkm",
+          "net_id": 11,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 5.650455,
+              "computed_ff": 5.650455,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 4895.223,
+              "metal_resistance_ohm": 139.8436,
+              "poly_dead_end_ohm": 4895.223,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$72.D",
+                "$23.S"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "nokl",
+          "net_id": 19,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 15.307121,
+              "computed_ff": 15.307121,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "flagged",
+              "cause": "gate_poly",
+              "poly_resistance_ohm": 20204.5687,
+              "metal_resistance_ohm": 4124.6004,
+              "poly_dead_end_ohm": 20204.5687,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 2,
+              "non_gate_terminals": [
+                "$7.D",
+                "$74.D"
+              ],
+              "details_truncated": false,
+              "reason": "poly series R exceeds metal series R on a net with both MOS gate and non-gate legs; the star kept the measured dead-end gate poly (poly_dead_end_ohm) off the non-gate legs; poly that joins non-gate ports stays on the backbone -- cross-check with --resistance-graph"
+            }
+          }
+        },
+        {
+          "net": "noko",
+          "net_id": 9,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 8.592042,
+              "computed_ff": 8.592042,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 2447.6115,
+              "metal_resistance_ohm": 4445.3951,
+              "poly_dead_end_ohm": 2447.6115,
+              "gate_terminal_count": 1,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$9.D",
+                "$75.S",
+                "$8.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "nokx",
+          "net_id": 18,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 33.766429,
+              "computed_ff": 33.766429,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 2742.9739,
+              "metal_resistance_ohm": 4918.5672,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 2,
+              "non_gate_terminal_count": 4,
+              "non_gate_terminals": [
+                "$136.B",
+                "$76.D",
+                "$77.S",
+                "$10.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        },
+        {
+          "net": "tok",
+          "net_id": 24,
+          "rc_model": "lumped",
+          "integrity": {
+            "open": {
+              "status": "not_applicable",
+              "reason": "lumped model: terminal legs attach to the hub by construction; no distributed segments to check connectivity over",
+              "disconnected_count": 0,
+              "disconnected_terminals": [],
+              "details_truncated": false
+            },
+            "islands": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "orphan_nodes": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "suspicious_resistors": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "short_candidates": {
+              "count": 0,
+              "details": [],
+              "details_truncated": false,
+              "reason": null
+            },
+            "capacitance": {
+              "status": "pass",
+              "declared_ff": 9.785621,
+              "computed_ff": 9.785621,
+              "delta_ff": 0.0,
+              "reason": null,
+              "tolerance": {
+                "absolute_ff": 1e-06,
+                "relative": 1e-09
+              }
+            },
+            "poly_dominance": {
+              "status": "pass",
+              "cause": null,
+              "poly_resistance_ohm": 0.0,
+              "metal_resistance_ohm": 1063.8485,
+              "poly_dead_end_ohm": null,
+              "gate_terminal_count": 0,
+              "non_gate_terminal_count": 3,
+              "non_gate_terminals": [
+                "$74.S",
+                "$75.D",
+                "$73.D"
+              ],
+              "details_truncated": false,
+              "reason": null
+            }
+          }
+        }
+      ]
+    }
+  },
+  "tops": null,
+  "body_bias": {
+    "status": "biased",
+    "unbiased_device_count": 0,
+    "unbiased_nets": [],
+    "unbiased_pmos_body_nets": []
+  },
+  "measurement": {
+    "mode": "testbench",
+    "command": null,
+    "timeout_s": null,
+    "sides": null
+  },
+  "testbenches": [
+    {
+      "request": {
+        "path": "layout/temp_por_top/pex/pextb/request-ramp.json",
+        "scope": "repo"
+      },
+      "request_sha256": "sha256:63b827d193a316834183f33c81f6c369b013517d87a0d0d62e2b8a6946064b5d",
+      "netlist": {
+        "path": "layout/temp_por_top/pex/pextb/tb-ramp.spice",
+        "scope": "repo"
+      },
+      "netlist_sha256": "sha256:f2ffcf4d3cca9c0d44232a8aaf46e4895f6799da985ecef203cfe54c04123523",
+      "schematic_netlist": {
+        "path": "design/netlist/temp_por_top.spice",
+        "scope": "repo"
+      },
+      "schematic_netlist_sha256": "sha256:24adbcf0a0e9907ee159e6d148dcaad5c2c44120d3ab30258799e190020a5c36",
+      "corner_count": 1,
+      "measurement_names": [
+        "t_release_v_ih",
+        "vdd_at_release",
+        "t_first_fall_v_il",
+        "t_last_fall_v_il",
+        "t_last_rise_v_ih",
+        "v_resetn_at_30ms"
+      ],
+      "sides": {
+        "schematic": {
+          "environment": {
+            "engine": "ngspice",
+            "engine_version": "47",
+            "ngspice_binary": "/home/ubuntu/.local/bin/ngspice",
+            "engine_host": "local"
+          },
+          "corners": [
+            {
+              "corner_id": "tt/3.300V/27C",
+              "status": "pass",
+              "diagnostics": [
+                {
+                  "severity": "info",
+                  "code": "measurement_absent",
+                  "message": "optional measurement 't_first_fall_v_il' produced no value (reported absent; not an error)"
+                },
+                {
+                  "severity": "info",
+                  "code": "measurement_absent",
+                  "message": "optional measurement 't_last_fall_v_il' produced no value (reported absent; not an error)"
+                }
+              ],
+              "produced_value": true
+            }
+          ]
+        },
+        "extracted": {
+          "environment": {
+            "engine": "ngspice",
+            "engine_version": "47",
+            "ngspice_binary": "/home/ubuntu/.local/bin/ngspice",
+            "engine_host": "local"
+          },
+          "corners": [
+            {
+              "corner_id": "tt/3.300V/27C",
+              "status": "pass",
+              "diagnostics": [
+                {
+                  "severity": "warning",
+                  "code": "singular_matrix",
+                  "message": "Warning: singular matrix:  check node xdut.ptat_trim__t0"
+                },
+                {
+                  "severity": "info",
+                  "code": "measurement_absent",
+                  "message": "optional measurement 't_first_fall_v_il' produced no value (reported absent; not an error)"
+                },
+                {
+                  "severity": "info",
+                  "code": "measurement_absent",
+                  "message": "optional measurement 't_last_fall_v_il' produced no value (reported absent; not an error)"
+                },
+                {
+                  "severity": "info",
+                  "code": "dc_homotopy_recovery",
+                  "recovered_via": "dynamic_gmin_stepping",
+                  "message": "DC operating point recovered via dynamic gmin stepping"
+                }
+              ],
+              "produced_value": true
+            }
+          ]
+        }
+      },
+      "nothing_simulated_corners": []
+    }
+  ],
+  "corner_count": 1,
+  "delta": [
+    {
+      "spec_row": "t_release_v_ih",
+      "testbench": "request-ramp",
+      "measurement": "t_release_v_ih",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": 0.00270377,
+      "extracted_value": 0.00160312,
+      "delta_pct": -40.708,
+      "status": "pass",
+      "schematic_status": "pass",
+      "extracted_status": "pass"
+    },
+    {
+      "spec_row": "vdd_at_release",
+      "testbench": "request-ramp",
+      "measurement": "vdd_at_release",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": 3.3,
+      "extracted_value": 3.3,
+      "delta_pct": 0.0,
+      "status": "pass",
+      "schematic_status": "pass",
+      "extracted_status": "pass"
+    },
+    {
+      "spec_row": "t_first_fall_v_il",
+      "testbench": "request-ramp",
+      "measurement": "t_first_fall_v_il",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": null,
+      "extracted_value": null,
+      "delta_pct": null,
+      "status": "pass",
+      "schematic_status": "absent",
+      "extracted_status": "absent"
+    },
+    {
+      "spec_row": "t_last_fall_v_il",
+      "testbench": "request-ramp",
+      "measurement": "t_last_fall_v_il",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": null,
+      "extracted_value": null,
+      "delta_pct": null,
+      "status": "pass",
+      "schematic_status": "absent",
+      "extracted_status": "absent"
+    },
+    {
+      "spec_row": "t_last_rise_v_ih",
+      "testbench": "request-ramp",
+      "measurement": "t_last_rise_v_ih",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": 0.00270377,
+      "extracted_value": 0.00160312,
+      "delta_pct": -40.708,
+      "status": "pass",
+      "schematic_status": "pass",
+      "extracted_status": "pass"
+    },
+    {
+      "spec_row": "v_resetn_at_30ms",
+      "testbench": "request-ramp",
+      "measurement": "v_resetn_at_30ms",
+      "corner_id": "tt/3.300V/27C",
+      "schematic_value": 3.01385,
+      "extracted_value": 3.09571,
+      "delta_pct": 2.716,
+      "status": "pass",
+      "schematic_status": "pass",
+      "extracted_status": "pass"
+    }
+  ],
+  "coverage": {
+    "testbenches": 1,
+    "delta_rows": 6,
+    "corners_compared": 1,
+    "schema_version": 1,
+    "known": true,
+    "checked": [
+      "comparison:[0,\"tt/3.300V/27C\",\"t_release_v_ih\"]",
+      "comparison:[1,\"tt/3.300V/27C\",\"vdd_at_release\"]",
+      "comparison:[2,\"tt/3.300V/27C\",\"t_first_fall_v_il\"]",
+      "comparison:[3,\"tt/3.300V/27C\",\"t_last_fall_v_il\"]",
+      "comparison:[4,\"tt/3.300V/27C\",\"t_last_rise_v_ih\"]",
+      "comparison:[5,\"tt/3.300V/27C\",\"v_resetn_at_30ms\"]"
+    ],
+    "skipped": [],
+    "inapplicable": [],
+    "unknown": [],
+    "nothing_checked": false,
+    "nothing_checked_reasons": []
+  },
+  "passed": 6,
+  "failed": 0,
+  "errored": 0,
+  "schematic_failed": 0,
+  "pin_count_mismatch": null,
+  "backend_failure": null,
+  "unfinished": [],
+  "flat_dut_mismatch": null,
+  "pin_order_mismatch": null,
+  "model_mismatch": {
+    "kind": "model_set",
+    "reference_only": [
+      "sky130_fd_pr__nfet_g5v0d10v5",
+      "sky130_fd_pr__pfet_g5v0d10v5"
+    ],
+    "extracted_only": [
+      "sky130_fd_pr__nfet_01v8",
+      "sky130_fd_pr__pfet_01v8"
+    ],
+    "counts": {
+      "reference": {
+        "sky130_fd_pr__cap_mim_m3_1": 5,
+        "sky130_fd_pr__nfet_05v0_nvt": 1,
+        "sky130_fd_pr__nfet_g5v0d10v5": 61,
+        "sky130_fd_pr__pfet_g5v0d10v5": 53,
+        "sky130_fd_pr__pnp_05v5_W3p40L3p40": 19,
+        "sky130_fd_pr__res_xhigh_po": 12
+      },
+      "extracted": {
+        "sky130_fd_pr__cap_mim_m3_1": 8,
+        "sky130_fd_pr__nfet_01v8": 61,
+        "sky130_fd_pr__nfet_05v0_nvt": 1,
+        "sky130_fd_pr__pfet_01v8": 53,
+        "sky130_fd_pr__pnp_05v5_W3p40L3p40": 19,
+        "sky130_fd_pr__res_xhigh_po": 12
+      }
+    },
+    "detail": "the reference (schematic) and extracted netlists instantiate different device models/`.subckt`s, and the two sides may be electrically unrelated, so `delta[]` rows could compare two different physical devices rather than a parasitic effect. Only in the reference netlist: sky130_fd_pr__nfet_g5v0d10v5, sky130_fd_pr__pfet_g5v0d10v5. Only in the extracted netlist: sky130_fd_pr__nfet_01v8, sky130_fd_pr__pfet_01v8. A common cause: the layout carries no voltage-domain marker geometry, so `klt extract --pdk` bound every MOS to the PDK family's default flavour while the reference netlist names a different one -- see docs/cli/pex.md's `model_mismatch` section"
+  },
+  "instance_params_not_carried": {
+    "sky130_fd_pr__cap_mim_m3_1": [
+      "m",
+      "mf"
+    ],
+    "sky130_fd_pr__nfet_05v0_nvt": [
+      "m",
+      "mult",
+      "nf",
+      "nrd",
+      "nrs",
+      "sa",
+      "sb",
+      "sd"
+    ],
+    "sky130_fd_pr__pnp_05v5_W3p40L3p40": [
+      "m",
+      "mult"
+    ],
+    "sky130_fd_pr__res_xhigh_po": [
+      "m",
+      "mult"
+    ]
+  },
+  "device_delta": [
+    {
+      "model": "sky130_fd_pr__cap_mim_m3_1",
+      "parameter": "l",
+      "reference": [
+        "6",
+        "11",
+        "12",
+        "20",
+        "28"
+      ],
+      "extracted": [
+        "6",
+        "11",
+        "12",
+        "20",
+        "28",
+        "28",
+        "28",
+        "28"
+      ],
+      "status": "differs"
+    },
+    {
+      "model": "sky130_fd_pr__cap_mim_m3_1",
+      "parameter": "w",
+      "reference": [
+        "6",
+        "11",
+        "12",
+        "20",
+        "28"
+      ],
+      "extracted": [
+        "6",
+        "11",
+        "12",
+        "20",
+        "28",
+        "28",
+        "28",
+        "28"
+      ],
+      "status": "differs"
+    },
+    {
+      "model": "sky130_fd_pr__nfet_05v0_nvt",
+      "parameter": "ad",
+      "reference": [
+        "0.29"
+      ],
+      "extracted": [
+        "0.42"
+      ],
+      "status": "differs"
+    },
+    {
+      "model": "sky130_fd_pr__nfet_05v0_nvt",
+      "parameter": "as",
+      "reference": [
+        "0.29"
+      ],
+      "extracted": [
+        "0.42"
+      ],
+      "status": "differs"
+    },
+    {
+      "model": "sky130_fd_pr__nfet_05v0_nvt",
+      "parameter": "pd",
+      "reference": [
+        "2.58"
+      ],
+      "extracted": [
+        "2.84"
+      ],
+      "status": "differs"
+    },
+    {
+      "model": "sky130_fd_pr__nfet_05v0_nvt",
+      "parameter": "ps",
+      "reference": [
+        "2.58"
+      ],
+      "extracted": [
+        "2.84"
+      ],
+      "status": "differs"
+    }
+  ],
+  "flatten_schematic": true,
+  "schematic_flatten": {
+    "netlist": {
+      "path": "sim/build/issue-748/nominal/pilot/schematic-dut.flat.spice",
+      "scope": "repo"
+    },
+    "netlist_sha256": "sha256:c2e8f53d755f4cab03abc77466f701ba2f29c7d4a64f36ed1ad846bcf1793e2c",
+    "subckts": [
+      "temp_por_top"
+    ],
+    "inlined_instances": 4,
+    "inlined_subckts": [
+      "bias_core",
+      "por_comparator",
+      "por_output_chain",
+      "temp_core"
+    ],
+    "external_subckts": [
+      "sky130_fd_pr__cap_mim_m3_1",
+      "sky130_fd_pr__nfet_05v0_nvt",
+      "sky130_fd_pr__nfet_g5v0d10v5",
+      "sky130_fd_pr__pfet_g5v0d10v5",
+      "sky130_fd_pr__pnp_05v5_W3p40L3p40",
+      "sky130_fd_pr__res_xhigh_po"
+    ],
+    "already_flat": false,
+    "wrapper": null
+  },
+  "provenance": {
+    "klt_version": "0.10.10.dev246+gee6e74a21e78",
+    "klt_git_commit": "ee6e74a21e78c4a4903c4823cc376e0f5fd8fba7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ee6e74a21e78c4a4903c4823cc376e0f5fd8fba7",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "--pdk-root flag",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T07:17:36Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130",
+      "content_hash": "sha256:293a797ec83ffe99843aefb706a2af006bb4a99ebb918687cc7f4ada0c7fa257",
+      "released": false,
+      "options": {
+        "parasitic_corner": "nominal"
+      },
+      "options_explicit": {
+        "parasitic_corner": false
+      },
+      "options_hash": "sha256:a433e944a4ca6fd4ae89a3d0239b2c0eb35742dd4ccc3b013da947e9d8c0913d"
+    },
+    "input": {
+      "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e",
+      "role": "layout"
+    },
+    "klayout_version_mismatch": false
+  }
+}

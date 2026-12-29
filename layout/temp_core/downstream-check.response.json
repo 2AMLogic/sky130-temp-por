@@ -6,13 +6,13 @@
   "pdk": {
     "name": "sky130A",
     "variant": "sky130A",
-    "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
   },
   "dbu_um": 0.001,
   "bbox_um": {
     "x0": -50.0,
-    "y0": -17.0,
-    "x1": 2793.92,
+    "y0": -17.3,
+    "x1": 2797.65,
     "y1": 59.665
   },
   "ports": [],
@@ -22,19 +22,20 @@
       "source": "cell",
       "generator": null,
       "cell_name": "temp_core",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/temp_core.gds",
-      "source_digest": "sha256:7548dbf76a0d813394ab1991412d97cc49c355608ef5fd5ad2a65dab60b5f941",
+      "source_path": "temp_core.gds",
+      "source_digest": "sha256:0e4ad83b512f2640deeaf9dc2a24a60a9edf12739ade4d509421ab63214dc833",
       "offset_um": {
         "x": 0.0,
         "y": 0.0
       },
       "bbox_um": {
         "x0": -10.0,
-        "y0": -17.0,
-        "x1": 2793.92,
+        "y0": -17.3,
+        "x1": 2797.65,
         "y1": 59.665
       },
       "orientation": "none",
+      "placed_cell_name": "sub__temp_core",
       "abuts": []
     },
     {
@@ -42,7 +43,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -46.0,
@@ -55,6 +56,7 @@
         "y1": 59.665
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_VDD__promo_stub",
       "abuts": []
     },
     {
@@ -62,7 +64,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -46.0,
@@ -75,6 +77,7 @@
         "y1": -5.915
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_VSS__promo_stub",
       "abuts": []
     },
     {
@@ -82,7 +85,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -50.0,
@@ -95,6 +98,7 @@
         "y1": 14.305
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_IBIAS__promo_stub",
       "abuts": []
     },
     {
@@ -102,7 +106,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -50.0,
@@ -112,9 +116,10 @@
         "x0": -50.0,
         "y0": 23.635,
         "x1": -48.5,
-        "y1": 23.805000000000003
+        "y1": 23.805
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_EN__promo_stub",
       "abuts": []
     },
     {
@@ -122,7 +127,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -50.0,
@@ -132,9 +137,10 @@
         "x0": -50.0,
         "y0": 24.635,
         "x1": -48.5,
-        "y1": 24.805000000000003
+        "y1": 24.805
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_PTAT__promo_stub",
       "abuts": []
     },
     {
@@ -142,7 +148,7 @@
       "source": "cell",
       "generator": null,
       "cell_name": "promo_stub",
-      "source_path": "/home/ubuntu/GitHub/sky130-temp-por/.loom/worktrees/issue-104/layout/temp_core/promo_stub.gds",
+      "source_path": "promo_stub.gds",
       "source_digest": "sha256:902ff80454f309f31943b44b8a7f942a6d96817455a784cbefd7f85d019f84ab",
       "offset_um": {
         "x": -50.0,
@@ -155,6 +161,7 @@
         "y1": 12.805
       },
       "orientation": "none",
+      "placed_cell_name": "dummy_CTAT__promo_stub",
       "abuts": []
     }
   ],
@@ -385,12 +392,24 @@
   },
   "warnings": [],
   "provenance": {
-    "klt_version": "0.6.0+g0ce8c64842d9",
-    "klayout_version": "0.30.12",
+    "klt_version": "0.10.1.dev489+gae519b7923a1",
+    "klt_git_commit": "ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@ae519b7923a1cc057b5c33f9d14245788527a7a7",
+    "klayout_version": "0.30.14",
     "pdk": {
       "name": "sky130A",
-      "source": "search root: ~/.volare",
-      "version": "open_pdks c6d73a35f524070e85faff4a6a9eef49553ebc2b"
+      "source": "search root: ~/.ciel",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "ambiguous_sources": [
+        "search root: ~/.volare"
+      ],
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:02Z"
+      },
+      "store_layout": "manager_family"
     },
     "deck": null,
     "input": null

@@ -1,0 +1,3975 @@
+{
+  "schema_version": 4,
+  "netlist": {
+    "path": null,
+    "scope": "external"
+  },
+  "status": "fail",
+  "corner_count": 20,
+  "passed": 16,
+  "failed": 4,
+  "errored": 0,
+  "inconclusive": 0,
+  "diagnostic_counts": {
+    "by_code": {},
+    "by_severity": {},
+    "corners_with_diagnostics": 0
+  },
+  "metrics": {
+    "sim__corner__count": 20,
+    "sim__corner__passed_count": 16,
+    "sim__corner__failed_count": 4,
+    "sim__corner__errored_count": 0,
+    "sim__corner__inconclusive_count": 0
+  },
+  "environment": {
+    "engine": "ngspice",
+    "engine_version": "47",
+    "ngspice_binary": "/usr/local/bin/ngspice",
+    "engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******",
+      "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+      "probe": "ok",
+      "reason": null
+    },
+    "ngspice_init": {
+      "source": "runner",
+      "lines": null,
+      "sha256": null
+    },
+    "models_lib": {
+      "path": null,
+      "scope": "external"
+    },
+    "models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+    "models_lib_sha256_scope": "client",
+    "netlist_sha256": "69edd41bcbd8d8acb43404ac73f745f16add74f0dfd4fbea8894ae818af582ed",
+    "netlist_sha256_scope": "staged",
+    "netlist_closure": [
+      {
+        "path": null,
+        "scope": "external",
+        "sha256": "69edd41bcbd8d8acb43404ac73f745f16add74f0dfd4fbea8894ae818af582ed"
+      }
+    ],
+    "netlist_closure_scope": "staged",
+    "netlist_identity": "sha256:83abda329ee88be83459435bd1c254bff50925397222466c6d413134fbbb6f9c",
+    "remote": {
+      "provider": "aws-batch-fleet",
+      "job_id": "klt-sim-33511e5452c4",
+      "capacity": "spot",
+      "image_profile": "sim",
+      "region": "us-east-1",
+      "instance_type": "m6i.4xlarge",
+      "lifecycle": "spot",
+      "spot": true,
+      "state": "failed",
+      "exit_code": "3",
+      "concurrency": "1",
+      "physical_cores": "8",
+      "elapsed_seconds": 25,
+      "client_submitted_at": "2026-12-23T16:53:53.559087Z",
+      "client_launched_at": "2026-12-23T16:58:12.152071Z",
+      "client_status_terminal_at": "2026-12-23T16:59:14.492356Z",
+      "client_collected_at": "2026-12-23T16:59:15.542816Z",
+      "capacity_wait": {
+        "requested_s": 600.0,
+        "source": "request",
+        "waited_s": 159.641,
+        "attempts": 3
+      },
+      "requested_max_workers": null,
+      "worker_max_workers": 8,
+      "runner_netlist_closure": [
+        {
+          "sha256": "69edd41bcbd8d8acb43404ac73f745f16add74f0dfd4fbea8894ae818af582ed"
+        }
+      ],
+      "netlist_closure_verified_by": "worker",
+      "runner_klt_version": "0.10.0",
+      "client_klt_version": "0.10.11.dev670+ge2af956e0845",
+      "runner_compatibility": "match",
+      "runner_request_features": {
+        "required": [
+          "measurements[].expr",
+          "corners.params"
+        ],
+        "missing": [],
+        "status": "supported"
+      },
+      "worker_environment": {
+        "capture": "ok",
+        "simulator": {
+          "requested_binary": "ngspice",
+          "binary_source": "PATH",
+          "selected_path": "/usr/local/bin/ngspice",
+          "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+          "version_probe": "ok",
+          "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e"
+        },
+        "pdk": {
+          "variant": "sky130A",
+          "root": "/opt/pdk",
+          "stamp_scheme": "sources-sha256",
+          "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+          "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "models_staged": false,
+          "stamp_scope": "executed",
+          "install": null,
+          "store_layout": "flat"
+        },
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+        "omp_num_threads": null,
+        "image_manifest": null,
+        "model_inputs": null,
+        "model_inputs_closure": null,
+        "diagnostics": [],
+        "pdk_stamp_comparison": {
+          "status": "match"
+        },
+        "ngspice_init": {
+          "source": "thread_pin",
+          "lines": [
+            "set num_threads=1"
+          ],
+          "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc"
+        },
+        "threads_per_worker": 1,
+        "engine_build_comparison": {
+          "status": "mismatch",
+          "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run",
+          "digest": "mismatch"
+        }
+      },
+      "runner_model_inputs": null,
+      "exit_reason": {
+        "exit_code": 3,
+        "report_status": "fail",
+        "nothing_checked": false,
+        "nothing_checked_reasons": [],
+        "message": "klt sim exited 3 (a corner or measurement failed): aggregate status 'fail'; the job state is failed because of this verdict exit code, not a runner crash and not the whole-job ceiling (a ceiling kill reports state timeout, exit 124)",
+        "units": {
+          "total": 20,
+          "by_status": {
+            "pass": 16,
+            "fail": 4
+          },
+          "first_not_passed": [
+            {
+              "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+              "status": "fail",
+              "code": null,
+              "message": null
+            },
+            {
+              "corner_id": "ss/novdd/125C/params:vsup=3.63",
+              "status": "fail",
+              "code": null,
+              "message": null
+            },
+            {
+              "corner_id": "ff/novdd/-40C/params:vsup=3.63",
+              "status": "fail",
+              "code": null,
+              "message": null
+            },
+            {
+              "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+              "status": "fail",
+              "code": null,
+              "message": null
+            }
+          ]
+        }
+      },
+      "runner_models_lib_sha256": "48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+      "runner_corner_section_libs": null,
+      "runner_osdi_preload": null,
+      "job_ceiling": {
+        "basis": "conservative_serial_bound",
+        "unit_count": 20,
+        "job_unit_count": 20,
+        "per_unit_timeout_s": 300,
+        "overhead_s": 120.0,
+        "job_bound_s": 6120.0,
+        "max_job_seconds": 3600.0,
+        "max_job_seconds_source": "fleet_config",
+        "exceeds_ceiling": true,
+        "check": "warn",
+        "max_units_per_job": 11,
+        "recommended_hosts": 2,
+        "warning": "batch job bound 6120s (options.timeout_s 300s x 20 units + 120s; a conservative fully-serial upper bound, not a runtime estimate) exceeds the fleet's whole-job ceiling of 3600s (max_job_seconds from fleet_config); a job still running at the ceiling is killed and units without completion records are reported batch_job_timeout. Set request.remote.hosts to at least 2 to run one job per shard of at most 11 units, each within the ceiling",
+        "image_profile": "sim"
+      },
+      "models_lib_comparison": {
+        "status": "match"
+      }
+    },
+    "engine_host": "worker",
+    "client_engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******",
+      "binary_sha256": "39ca1adb826660324c3626f72bd946ec40704f0f3fc8e243c623f76e24b3eee2",
+      "probe": "ok",
+      "reason": null
+    },
+    "backend": {
+      "resolved": "batch",
+      "source": "flag",
+      "requested": "batch"
+    }
+  },
+  "coverage": {
+    "corners_simulated": 20,
+    "measurements_declared": 16,
+    "measurements_with_limits": 16,
+    "unrecognized_limit_keys": [],
+    "schema_version": 1,
+    "known": true,
+    "checked": [
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[0,\"tt/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[1,\"tt/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[10,\"ff/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[11,\"ff/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[12,\"sf/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[13,\"sf/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[14,\"sf/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[15,\"sf/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[16,\"fs/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[17,\"fs/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[18,\"fs/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[19,\"fs/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[2,\"tt/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[3,\"tt/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[4,\"ss/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[5,\"ss/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[6,\"ss/novdd/125C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[7,\"ss/novdd/125C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[8,\"ff/novdd/-40C/params:vsup=2.97\",\"meas_ptat_settled_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_bias_ok_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ctat_settled_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_isup_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_na_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_na_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_nb_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_row_supply\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_operating_temperature\",\"min\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"max\"]",
+      "limit:[9,\"ff/novdd/-40C/params:vsup=3.63\",\"meas_ptat_settled_row_supply\",\"min\"]"
+    ],
+    "skipped": [],
+    "inapplicable": [],
+    "unknown": [],
+    "nothing_checked": false,
+    "nothing_checked_reasons": []
+  },
+  "provenance": {
+    "klt_version": "0.10.11.dev670+ge2af956e0845",
+    "klt_git_commit": "e2af956e08450dcdc15b0d52f34a4d54c6999fd8",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@e2af956e08450dcdc15b0d52f34a4d54c6999fd8",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:51Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130.lib.spice",
+      "content_hash": "sha256:48de7c677e2c6e7d09b2559279de9f818be71010a4aa933d728eb4db3b133c84",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:69edd41bcbd8d8acb43404ac73f745f16add74f0dfd4fbea8894ae818af582ed",
+      "role": "netlist"
+    }
+  },
+  "measurements": [
+    {
+      "name": "meas_ptat_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": 0.3,
+        "max": 2.6
+      },
+      "status": "fail",
+      "worst_case": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 5.36519,
+        "margin": -2.76519
+      },
+      "min": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": -1.91051
+      },
+      "max": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 5.36519
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_ptat_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": 0.3,
+        "max": 2.6
+      },
+      "status": "fail",
+      "worst_case": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 5.36519,
+        "margin": -2.76519
+      },
+      "min": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": -1.91051
+      },
+      "max": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 5.36519
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_ptat_settled_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 4.338752e-13,
+        "margin": 4.338752e-13
+      },
+      "min": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 4.338752e-13
+      },
+      "max": {
+        "corner_id": "ss/novdd/-40C/params:vsup=2.97",
+        "value": 3.975593e-10
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_ptat_settled_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 4.338752e-13,
+        "margin": 4.338752e-13
+      },
+      "min": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 4.338752e-13
+      },
+      "max": {
+        "corner_id": "ss/novdd/-40C/params:vsup=2.97",
+        "value": 3.975593e-10
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_ctat_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": 0.2,
+        "max": 1.1
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829397,
+        "margin": 0.2170603000000001
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645172
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829397
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_ctat_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": 0.2,
+        "max": 1.1
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829397,
+        "margin": 0.2170603000000001
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645172
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829397
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_ctat_settled_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": 4.297673e-13,
+        "margin": 4.297673e-13
+      },
+      "min": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": 4.297673e-13
+      },
+      "max": {
+        "corner_id": "ss/novdd/-40C/params:vsup=2.97",
+        "value": 8.759216e-12
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_ctat_settled_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": 0.0,
+        "max": 0.001
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": 4.297673e-13,
+        "margin": 4.297673e-13
+      },
+      "min": {
+        "corner_id": "ss/novdd/125C/params:vsup=3.63",
+        "value": 4.297673e-13
+      },
+      "max": {
+        "corner_id": "ss/novdd/-40C/params:vsup=2.97",
+        "value": 8.759216e-12
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_na_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645299,
+        "margin": 1.4645299
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645299
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829398
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_na_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645299,
+        "margin": 1.4645299
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645299
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 0.8829398
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_nb_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645206,
+        "margin": 1.4645206
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645206
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 2.767412
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_nb_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": -1.0,
+        "max": 4.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645206,
+        "margin": 1.4645206
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 0.4645206
+      },
+      "max": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": 2.767412
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_isup_row_operating_temperature",
+      "unit": "A",
+      "limits": {
+        "min": 1e-08,
+        "max": 5e-05
+      },
+      "status": "fail",
+      "worst_case": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": -0.0135905,
+        "margin": -0.01359051
+      },
+      "min": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": -0.0135905
+      },
+      "max": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 9.84493e-06
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_isup_row_supply",
+      "unit": "A",
+      "limits": {
+        "min": 1e-08,
+        "max": 5e-05
+      },
+      "status": "fail",
+      "worst_case": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": -0.0135905,
+        "margin": -0.01359051
+      },
+      "min": {
+        "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+        "value": -0.0135905
+      },
+      "max": {
+        "corner_id": "ff/novdd/125C/params:vsup=3.63",
+        "value": 9.84493e-06
+      },
+      "spec_row": "supply"
+    },
+    {
+      "name": "meas_bias_ok_row_operating_temperature",
+      "unit": "V",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 3.63,
+        "margin": 0.07000000000000028
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 2.969702
+      },
+      "max": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 3.63
+      },
+      "spec_row": "operating-temperature"
+    },
+    {
+      "name": "meas_bias_ok_row_supply",
+      "unit": "V",
+      "limits": {
+        "min": 2.0,
+        "max": 3.7
+      },
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 3.63,
+        "margin": 0.07000000000000028
+      },
+      "min": {
+        "corner_id": "sf/novdd/125C/params:vsup=2.97",
+        "value": 2.969702
+      },
+      "max": {
+        "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+        "value": 3.63
+      },
+      "spec_row": "supply"
+    }
+  ],
+  "corners": [
+    {
+      "corner_id": "tt/novdd/-40C/params:vsup=2.97",
+      "process": "tt",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 5.017,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.099363,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.799363
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.099363,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.799363
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 2.394214e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.394214e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 2.394214e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.394214e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7824679,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3175321000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7824679,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3175321000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 3.890777e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.890777e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 3.890777e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.890777e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.782468,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824680000000002
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.782468,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824680000000002
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7824655,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824655
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7824655,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824655
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.606003e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.596003e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.606003e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.596003e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/tt_novdd_n40C_params_095802e92109ca5418f58437905d9a311de15848c9646550ecd09587b2bf02a6/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/tt_novdd_n40C_params_095802e92109ca5418f58437905d9a311de15848c9646550ecd09587b2bf02a6/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/novdd/-40C/params:vsup=3.63",
+      "process": "tt",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "fail",
+      "runtime_s": 4.903,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 5.36519,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.76519
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 5.36519,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.76519
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.123546e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.123546e-12
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.123546e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.123546e-12
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7824696,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3175304000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7824696,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3175304000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 2.493006e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.493006e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 2.493006e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.493006e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7824697,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824697
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7824697,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824697
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7824708,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824708
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7824708,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7824708
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": -0.00622133,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.00622134
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": -0.00622133,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.00622134
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/tt_novdd_n40C_params_453a8c0a15403e35f130178d92c23e3c5e47bfb1e53bb51a794ca60fd2d3e783/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/tt_novdd_n40C_params_453a8c0a15403e35f130178d92c23e3c5e47bfb1e53bb51a794ca60fd2d3e783/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/novdd/125C/params:vsup=2.97",
+      "process": "tt",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.844,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.876381,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723619
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.876381,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723619
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 2.116032e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.116032e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 2.116032e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.116032e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4661286,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2661286
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4661286,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2661286
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 5.053458e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.053458e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 5.053458e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.053458e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4661331,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661331
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4661331,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661331
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4661336,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661336
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4661336,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661336
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.512455e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.502455e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.512455e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.502455e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.969937,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300630000000004
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.969937,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300630000000004
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/tt_novdd_125C_params_c5dcc65a737c515ede8df0e042d1f4cf6d29dad1ece5c86fa9945a1e7bc567af/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/tt_novdd_125C_params_c5dcc65a737c515ede8df0e042d1f4cf6d29dad1ece5c86fa9945a1e7bc567af/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "tt/novdd/125C/params:vsup=3.63",
+      "process": "tt",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.858,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.876737,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723263
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.876737,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723263
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 5.113798e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.113798e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 5.113798e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.113798e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4661323,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2661323
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4661323,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2661323
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 9.828804e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 9.828804e-13
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 9.828804e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 9.828804e-13
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4661367,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661367
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4661367,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661367
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4661448,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661448
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4661448,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4661448
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.752128e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.742128e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.752128e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.742128e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.629939,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07006100000000037
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.629939,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07006100000000037
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/tt_novdd_125C_params_5ef67a8d61bff08dcdb61f8b69f2f1b5a575e94572fd8c9ebd41d0accb63015d/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/tt_novdd_125C_params_5ef67a8d61bff08dcdb61f8b69f2f1b5a575e94572fd8c9ebd41d0accb63015d/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/novdd/-40C/params:vsup=2.97",
+      "process": "ss",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.945,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.099583,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7995829999999999
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.099583,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7995829999999999
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 3.975593e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.975593e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 3.975593e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.975593e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7828844,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31711560000000005
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7828844,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31711560000000005
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 8.759216e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 8.759216e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 8.759216e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 8.759216e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7828845,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828845
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7828845,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828845
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7828817,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828817
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7828817,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828817
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.580235e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.570235e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.580235e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.570235e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ss_novdd_n40C_params_515bc380b06c54c985cd56db5043ffed28caf992f5bea77d328742c8fb370804/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ss_novdd_n40C_params_515bc380b06c54c985cd56db5043ffed28caf992f5bea77d328742c8fb370804/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/novdd/-40C/params:vsup=3.63",
+      "process": "ss",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.897,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.099686,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7996859999999999
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.099686,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7996859999999999
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 6.311063e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 6.311063e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 6.311063e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 6.311063e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7828862,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3171138000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7828862,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3171138000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 1.341816e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.341816e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 1.341816e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.341816e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7828862,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828862
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7828862,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7828862
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.782887,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.782887
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.782887,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.782887
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.779339e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.769339e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.779339e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.769339e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ss_novdd_n40C_params_ce14cbebb5945d429de2cc2db0dfdfd4b936c660ecde76c0507a1c45a9aeb29c/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ss_novdd_n40C_params_ce14cbebb5945d429de2cc2db0dfdfd4b936c660ecde76c0507a1c45a9aeb29c/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/novdd/125C/params:vsup=2.97",
+      "process": "ss",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.902,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.876683,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723317
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.876683,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.723317
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 4.371969e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.371969e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 4.371969e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.371969e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4664139,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2664139
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4664139,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2664139
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 1.174227e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.174227e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 1.174227e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.174227e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4664168,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664168
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4664168,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664168
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4664181,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664181
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4664181,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664181
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.48179e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.47179e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.48179e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.47179e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.969969,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300310000000003
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.969969,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300310000000003
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ss_novdd_125C_params_b8a92defc8dcf48f722d5b49bb672a71da6ee8e355b0fb18d4dfee29c9d146ce/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ss_novdd_125C_params_b8a92defc8dcf48f722d5b49bb672a71da6ee8e355b0fb18d4dfee29c9d146ce/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ss/novdd/125C/params:vsup=3.63",
+      "process": "ss",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "fail",
+      "runtime_s": 4.886,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": -1.91051,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.2105099999999998
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": -1.91051,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.2105099999999998
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.233014e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.233014e-12
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.233014e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.233014e-12
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4664175,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2664175
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4664175,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2664175
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 4.297673e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.297673e-13
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 4.297673e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.297673e-13
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4664203,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664203
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4664203,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664203
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4664289,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664289
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4664289,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4664289
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.726467e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.716467e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.726467e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.716467e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.62997,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07003000000000004
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.62997,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07003000000000004
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ss_novdd_125C_params_15339b0112a38cfb66f09889c2355d1cbdb24bdb0315e9a3064f8a22ffa92c2f/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ss_novdd_125C_params_15339b0112a38cfb66f09889c2355d1cbdb24bdb0315e9a3064f8a22ffa92c2f/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/novdd/-40C/params:vsup=2.97",
+      "process": "ff",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.122,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.099137,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.799137
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.099137,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.799137
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.332801e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.332801e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.332801e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.332801e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7820314,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31796860000000005
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7820314,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31796860000000005
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 3.194445e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.194445e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 3.194445e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.194445e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7820315,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820315
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7820315,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820315
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7820294,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820293999999999
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7820294,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820293999999999
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.651426e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.641426e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.651426e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.641426e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ff_novdd_n40C_params_feec8ecd2bf4dd91840bf18549fc120c1e0175d832afa6b1d7a86af0cda83b86/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ff_novdd_n40C_params_feec8ecd2bf4dd91840bf18549fc120c1e0175d832afa6b1d7a86af0cda83b86/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/novdd/-40C/params:vsup=3.63",
+      "process": "ff",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "fail",
+      "runtime_s": 4.211,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 5.36504,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.7650399999999995
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 5.36504,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.7650399999999995
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 3.453238e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.453238e-12
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 3.453238e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.453238e-12
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7820332,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3179668000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7820332,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3179668000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 1.391887e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.391887e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 1.391887e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.391887e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7820333,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820333000000002
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7820333,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820333000000002
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7820347,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820347
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7820347,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7820347
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": -0.00622126,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.00622127
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": -0.00622126,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.00622127
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ff_novdd_n40C_params_b4bb82dee5b62735175fbc96f9407b5c6e4113e5280f10c9434dbcac7dec149b/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ff_novdd_n40C_params_b4bb82dee5b62735175fbc96f9407b5c6e4113e5280f10c9434dbcac7dec149b/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/novdd/125C/params:vsup=2.97",
+      "process": "ff",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.127,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.875989,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7240110000000002
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.875989,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7240110000000002
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.548559e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.548559e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.548559e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.548559e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4658235,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2658235
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4658235,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2658235
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 4.599987e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.599987e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 4.599987e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.599987e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4658307,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658307
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4658307,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658307
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4658296,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658296
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4658296,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658296
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.574158e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.564158e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.574158e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.564158e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.96987,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7301300000000004
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.96987,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7301300000000004
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ff_novdd_125C_params_85301918d758ee1b45ceec628b614f856dbeec6ea3e23d1329ee460d31366762/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ff_novdd_125C_params_85301918d758ee1b45ceec628b614f856dbeec6ea3e23d1329ee460d31366762/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "ff/novdd/125C/params:vsup=3.63",
+      "process": "ff",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.149,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.876356,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7236440000000002
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.876356,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7236440000000002
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 4.338752e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.338752e-13
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 4.338752e-13,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.338752e-13
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4658273,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2658273
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4658273,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2658273
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 1.96837e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.96837e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 1.96837e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.96837e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4658345,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658345
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4658345,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658345
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4658414,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658414
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4658414,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4658414
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.84493e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.83493e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.84493e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.83493e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.629872,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07012799999999997
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.629872,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07012799999999997
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/ff_novdd_125C_params_cc82d95ffb92d4ceb73152f417b4b2478d62ae9127d98765f0e95e5a4d3d2c5f/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/ff_novdd_125C_params_cc82d95ffb92d4ceb73152f417b4b2478d62ae9127d98765f0e95e5a4d3d2c5f/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/novdd/-40C/params:vsup=2.97",
+      "process": "sf",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.17,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.098218,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7982179999999999
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.098218,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7982179999999999
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.646216e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.646216e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.646216e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.646216e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7802077,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31979230000000014
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7802077,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.31979230000000014
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 5.526579e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.526579e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 5.526579e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.526579e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7802078,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802078
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7802078,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802078
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7802042,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802042
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7802042,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802042
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.592984e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.582984e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.592984e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.582984e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/sf_novdd_n40C_params_b0d906006ab0138365965de48f84face14b7da24b95a7471b9cb246a399ef752/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/sf_novdd_n40C_params_b0d906006ab0138365965de48f84face14b7da24b95a7471b9cb246a399ef752/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/novdd/-40C/params:vsup=3.63",
+      "process": "sf",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.12,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.098322,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.798322
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.098322,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.798322
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 8.907031e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 8.907031e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 8.907031e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 8.907031e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7802095,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3197905000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7802095,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3197905000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 5.126899e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.126899e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 5.126899e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.126899e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7802096,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802096
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7802096,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802096
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7802095,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802095
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7802095,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7802095
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.793237e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.783237e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.793237e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.783237e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/sf_novdd_n40C_params_95b9daf64c5ac410648b48294e817a0309916aa52bd44df46137d5f39a1e66ef/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/sf_novdd_n40C_params_95b9daf64c5ac410648b48294e817a0309916aa52bd44df46137d5f39a1e66ef/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/novdd/125C/params:vsup=2.97",
+      "process": "sf",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.13,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.87484,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.72516
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.87484,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.72516
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.614997e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.614997e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.614997e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.614997e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4645172,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2645172
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4645172,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2645172
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 2.777278e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.777278e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 2.777278e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.777278e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4645299,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645299
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4645299,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645299
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4645206,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645206
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4645206,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645206
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.49999e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.48999e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.49999e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.48999e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.969702,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7302980000000003
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.969702,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7302980000000003
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/sf_novdd_125C_params_b64c30e4e111b1d7ef988db8c442065e9d88faf7d18b311e1a2a39e1c721fd8c/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/sf_novdd_125C_params_b64c30e4e111b1d7ef988db8c442065e9d88faf7d18b311e1a2a39e1c721fd8c/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "sf/novdd/125C/params:vsup=3.63",
+      "process": "sf",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.112,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.875186,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7248140000000001
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.875186,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7248140000000001
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 2.407297e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.407297e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 2.407297e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 2.407297e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4645207,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2645207
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4645207,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2645207
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 1.15058e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.15058e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 1.15058e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.15058e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4645334,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645334
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4645334,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645334
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4645314,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645314
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4645314,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4645314
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.741839e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.731839e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.741839e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.731839e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.62971,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07028999999999996
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.62971,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07028999999999996
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/sf_novdd_125C_params_7f91dac46480a74e790f7982b34cfcee199737a45ebc08bb5b9a13f8aaa19a29/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/sf_novdd_125C_params_7f91dac46480a74e790f7982b34cfcee199737a45ebc08bb5b9a13f8aaa19a29/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/novdd/-40C/params:vsup=2.97",
+      "process": "fs",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "fail",
+      "runtime_s": 3.972,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 4.702156,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.1021559999999995
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 4.702156,
+          "unit": "V",
+          "status": "fail",
+          "margin": -2.1021559999999995
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.07736e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.07736e-12
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.07736e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.07736e-12
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.8829397,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2170603000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.8829397,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2170603000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 4.543921e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.543921e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 4.543921e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 4.543921e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.8829398,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.8829398
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.8829398,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.8829398
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 2.767412,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.932588
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 2.767412,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.932588
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": -0.0135905,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.01359051
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": -0.0135905,
+          "unit": "A",
+          "status": "fail",
+          "margin": -0.01359051
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.97,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.73
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/fs_novdd_n40C_params_07c46ba3f7674fcb4077a9d281936411fcc052a194c204e1c0c373c0f05f7697/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/fs_novdd_n40C_params_07c46ba3f7674fcb4077a9d281936411fcc052a194c204e1c0c373c0f05f7697/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/novdd/-40C/params:vsup=3.63",
+      "process": "fs",
+      "supply_v": {},
+      "temperature_c": -40.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 3.972,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.09996,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.79996
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.09996,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.79996
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 3.634e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.634e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 3.634e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.634e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.7833424,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3166576000000001
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.7833424,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.3166576000000001
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 5.247358e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.247358e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 5.247358e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 5.247358e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.7833425,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7833425
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.7833425,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7833425
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.7833449,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7833449
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.7833449,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.7833449
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 5.816642e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.806642e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 5.816642e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 5.806642e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.63,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07000000000000028
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/fs_novdd_n40C_params_50cb53e8038e0b094da340a5e6c758c4b1bb3ce91fff940d7ed8a603c4540a23/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/fs_novdd_n40C_params_50cb53e8038e0b094da340a5e6c758c4b1bb3ce91fff940d7ed8a603c4540a23/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/novdd/125C/params:vsup=2.97",
+      "process": "fs",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 2.97
+      },
+      "status": "pass",
+      "runtime_s": 4.022,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.877002,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.722998
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.877002,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.722998
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 1.409006e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.409006e-10
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 1.409006e-10,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.409006e-10
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4667226,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2667226
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4667226,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2667226
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 3.070877e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.070877e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 3.070877e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.070877e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4667245,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667245
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4667245,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667245
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4667312,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667312
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4667312,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667312
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.524994e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.514994e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.524994e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.514994e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 2.969985,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300150000000003
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 2.969985,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7300150000000003
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/fs_novdd_125C_params_384ac23433286609dfdbe2d60c23d9b34a00120ee5c0e111ce295e5b4aae7fc7/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/fs_novdd_125C_params_384ac23433286609dfdbe2d60c23d9b34a00120ee5c0e111ce295e5b4aae7fc7/corner.cir"
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/novdd/125C/params:vsup=3.63",
+      "process": "fs",
+      "supply_v": {},
+      "temperature_c": 125.0,
+      "params": {
+        "vsup": 3.63
+      },
+      "status": "pass",
+      "runtime_s": 4.025,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "meas_ptat_row_operating_temperature",
+          "value": 1.877391,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7226090000000001
+        },
+        {
+          "name": "meas_ptat_row_supply",
+          "value": 1.877391,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.7226090000000001
+        },
+        {
+          "name": "meas_ptat_settled_row_operating_temperature",
+          "value": 3.092282e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.092282e-11
+        },
+        {
+          "name": "meas_ptat_settled_row_supply",
+          "value": 3.092282e-11,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.092282e-11
+        },
+        {
+          "name": "meas_ctat_row_operating_temperature",
+          "value": 0.4667268,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2667268
+        },
+        {
+          "name": "meas_ctat_row_supply",
+          "value": 0.4667268,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.2667268
+        },
+        {
+          "name": "meas_ctat_settled_row_operating_temperature",
+          "value": 3.012313e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.012313e-12
+        },
+        {
+          "name": "meas_ctat_settled_row_supply",
+          "value": 3.012313e-12,
+          "unit": "V",
+          "status": "pass",
+          "margin": 3.012313e-12
+        },
+        {
+          "name": "meas_na_row_operating_temperature",
+          "value": 0.4667287,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667287
+        },
+        {
+          "name": "meas_na_row_supply",
+          "value": 0.4667287,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667287
+        },
+        {
+          "name": "meas_nb_row_operating_temperature",
+          "value": 0.4667442,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667442
+        },
+        {
+          "name": "meas_nb_row_supply",
+          "value": 0.4667442,
+          "unit": "V",
+          "status": "pass",
+          "margin": 1.4667442
+        },
+        {
+          "name": "meas_isup_row_operating_temperature",
+          "value": 9.764015e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.754015e-06
+        },
+        {
+          "name": "meas_isup_row_supply",
+          "value": 9.764015e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": 9.754015e-06
+        },
+        {
+          "name": "meas_bias_ok_row_operating_temperature",
+          "value": 3.629986,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07001400000000002
+        },
+        {
+          "name": "meas_bias_ok_row_supply",
+          "value": 3.629986,
+          "unit": "V",
+          "status": "pass",
+          "margin": 0.07001400000000002
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "<build>/batch/out/fs_novdd_125C_params_d6f7eefc55db09e96ffe0255c3c14d1a0d22eecaa741469daab6e164dbb83acd/ngspice.log",
+        "raw": null,
+        "waveform": null,
+        "deck": "<build>/batch/out/fs_novdd_125C_params_d6f7eefc55db09e96ffe0255c3c14d1a0d22eecaa741469daab6e164dbb83acd/corner.cir"
+      },
+      "monte_carlo": null
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "status": "submitted",
+  "manifest_path": "/tmp/issue-454-reltol-grid-1226/ramp-3p630-sfn40c/pex-submit.json",
+  "leg_count": 2,
+  "legs": [
+    {
+      "testbench": "00-request-ramp-3p630-sfn40c",
+      "side": "schematic",
+      "sharded": false,
+      "attach": "klt-sim-af3d4dca8ec8",
+      "unit_count": 1
+    },
+    {
+      "testbench": "00-request-ramp-3p630-sfn40c",
+      "side": "extracted",
+      "sharded": false,
+      "attach": "klt-sim-a9a51db71dde",
+      "unit_count": 1
+    }
+  ]
+}

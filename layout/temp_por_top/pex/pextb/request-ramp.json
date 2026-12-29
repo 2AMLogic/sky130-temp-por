@@ -32,6 +32,30 @@
       "name": "vdd_at_release",
       "spice": ".meas tran vdd_at_release FIND v(vdd) WHEN v(resetn)=2.64 RISE=1",
       "unit": "V"
+    },
+    {
+      "name": "t_first_fall_v_il",
+      "spice": ".meas tran t_first_fall_v_il WHEN v(resetn)=0.66 FALL=1",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "t_last_fall_v_il",
+      "spice": ".meas tran t_last_fall_v_il WHEN v(resetn)=0.66 FALL=LAST",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "t_last_rise_v_ih",
+      "spice": ".meas tran t_last_rise_v_ih WHEN v(resetn)=2.64 RISE=LAST",
+      "unit": "s",
+      "optional": true
+    },
+    {
+      "name": "v_resetn_at_30ms",
+      "spice": ".meas tran v_resetn_at_30ms FIND v(resetn) AT=0.03",
+      "unit": "V",
+      "optional": true
     }
   ],
   "options": {

@@ -1,0 +1,129 @@
+{
+  "run_id": "20261223-132210-4e129a16-deckrepeat-779",
+  "started_utc": "2026-12-23T13:22:12Z",
+  "source": {
+    "sha": "4e129a16",
+    "branch": "feature/issue-779",
+    "dirty": false,
+    "sha_full": "4e129a16d4ceb7e0fffc048332605cf0b4c38dde",
+    "pushed_to_remote": true,
+    "remote_branches": [
+      "origin/feature/issue-779"
+    ]
+  },
+  "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+  "klt_sim_backend_env": "batch",
+  "declared": {
+    "requests": 21,
+    "points_per_request": 45,
+    "points": 945
+  },
+  "solver_variant": "default",
+  "capacity_wait_s": 600.0,
+  "submit_mode": "blocking",
+  "job_split": {
+    "groups_per_job": 3,
+    "pilot_groups": [
+      {
+        "tag": "control",
+        "process": "tt",
+        "temperature_c": -40
+      },
+      {
+        "tag": "cube_v1.2_h0.0001_f50000_r10000",
+        "process": "tt",
+        "temperature_c": 27
+      },
+      {
+        "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+        "process": "tt",
+        "temperature_c": -40
+      }
+    ]
+  },
+  "submitted_tags": [
+    "recovery_v1.2_h0.0001_f2000_r100000"
+  ],
+  "submitted_jobs": [
+    "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+  ],
+  "deferred_over_limit": [],
+  "deck_source": {
+    "kind": "frozen",
+    "record": "20261010-222529-41bde9f"
+  },
+  "submit_results": [
+    {
+      "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+      "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+      "exit": 1,
+      "status": "NO-JSON",
+      "error_envelopes": [
+        {
+          "command": "sim",
+          "message": "batch backend failed: AWS credential resolution failed during batch-fleet-provision.sh launch (exit 1): EC2 instance metadata (IMDS) request failed or timed out. Check host IMDS availability and consider raising AWS_METADATA_SERVICE_TIMEOUT or AWS_METADATA_SERVICE_NUM_ATTEMPTS.",
+          "code": "batch_launch_credentials"
+        }
+      ]
+    }
+  ],
+  "retries": [
+    {
+      "at_utc": "2026-12-23T13:36:27Z",
+      "capacity_wait_s": 600.0,
+      "source": {
+        "sha": "cdc3e9d7",
+        "branch": "feature/issue-779",
+        "dirty": false,
+        "sha_full": "cdc3e9d7e55e9eb58542ae35df772db25d5c8dbb",
+        "pushed_to_remote": true,
+        "remote_branches": [
+          "origin/feature/issue-779"
+        ]
+      },
+      "klt_client": "klt 0.10.11.dev670+ge2af956e0845",
+      "klt_sim_backend_env": "batch",
+      "submit_mode": "blocking",
+      "job_split": {
+        "groups_per_job": 3,
+        "pilot_groups": [
+          {
+            "tag": "control",
+            "process": "tt",
+            "temperature_c": -40
+          },
+          {
+            "tag": "cube_v1.2_h0.0001_f50000_r10000",
+            "process": "tt",
+            "temperature_c": 27
+          },
+          {
+            "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+            "process": "tt",
+            "temperature_c": -40
+          }
+        ]
+      },
+      "submitted_tags": [
+        "recovery_v1.2_h0.0001_f2000_r100000"
+      ],
+      "submitted_jobs": [
+        "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c"
+      ],
+      "deferred_over_limit": [],
+      "results": [
+        {
+          "tag": "recovery_v1.2_h0.0001_f2000_r100000",
+          "job": "recovery_v1.2_h0.0001_f2000_r100000__fs_-40c-125c",
+          "exit": 0,
+          "status": "pass",
+          "job_id": "klt-sim-8da4b3d167a3"
+        }
+      ],
+      "deck_source": {
+        "kind": "frozen",
+        "record": "20261010-222529-41bde9f"
+      }
+    }
+  ]
+}

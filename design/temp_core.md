@@ -132,8 +132,22 @@ The replacement is a physical `tran … uic` supply ramp from 0 V, run over the
 full 45-point PVT matrix, in two scenarios (the `EN` axis `bias_core` does not
 have):
 
+The results below are from the August records, at the old PDK pin (open_pdks
+`c6d73a35…`), and are kept as history. Both experiments were re-run at the
+current pin (open_pdks `f6eeac7…`, issue #674), and all four records are
+`Overall: FAIL`:
+
+| Scenario | August netlist, re-run unchanged | Current design (#455 `bias_core`) |
+|---|---|---|
+| `EN` tied high | [`20261219-222024-9cef910a`](../sim/temp-core-startup/records/20261219-222024-9cef910a.md), 41/45 PASS | [`20261219-223706-33b50139`](../sim/temp-core-startup/records/20261219-223706-33b50139.md), 38/45 PASS |
+| `EN` released late | [`20261219-222027-9cef910a`](../sim/temp-core-startup-en-delayed/records/20261219-222027-9cef910a.md), 40/45 PASS | [`20261219-223710-33b50139`](../sim/temp-core-startup-en-delayed/records/20261219-223710-33b50139.md), 43/45 PASS |
+
+All 18 FAIL entries are non-physical. The re-run of the August netlists fails at
+none of the six August corners. Each entry is dispositioned in
+[`docs/characterization-report.md`](../docs/characterization-report.md) 3.1.1.1.
+
 - **`sim/temp-core-startup/`** — `EN` tied to `VDD`, asserted for the entire
-  power-up ramp. Record
+  power-up ramp. August record
   [`20260826-053032-ee63b45`](../sim/temp-core-startup/records/20260826-053032-ee63b45.md):
   **42/45 PASS**. `PTAT` rises and `CTAT` falls monotonically with
   temperature at every passing corner, matching the previous spot check's
@@ -157,7 +171,7 @@ have):
 - **`sim/temp-core-startup-en-delayed/`** — `VDD` ramps identically, but `EN`
   is held low until well after the supply has settled, then released — the
   DR-002 startup ordering `temp_core` will actually see once `temp_por_top`
-  drives it from `RESETn`. Record
+  drives it from `RESETn`. August record
   [`20260826-054047-ee63b45`](../sim/temp-core-startup-en-delayed/records/20260826-054047-ee63b45.md):
   **42/45 PASS**, 3 different FAILing corners
   (`tt_27c_3.63v`, `tt_125c_3.63v`, `sf_-40c_2.97v`), same non-physical
@@ -185,6 +199,20 @@ alternative — every failure the sweep did produce is non-physical, and no
 real failure was found anywhere in the matrix (record
 [`20261010-200708-47b96e5`](../sim/temp-core-startup-solver/records/20261010-200708-47b96e5.md),
 superseding `20261010-100955-292949a`).
+
+That was at the old pin, where four of the ten sweep combinations never ran. The
+completed sweep at the current pin changes two of those statements (head record
+[`20261221-040936-0e9f2ebe-ruling-disposition`](../sim/temp-core-startup-solver/records/20261221-040936-0e9f2ebe-ruling-disposition.md);
+449 of 450 points graded, on the August `bias_core`):
+
+- Three of the six points, all `EN`-high, are still not reproduced. The other
+  three fail under a tightened tolerance: `tt_27c_3.63v` and `sf_-40c_2.97v` are
+  solver artifacts, and `tt_125c_3.63v` is mixed.
+- 28 of its 92 FAILs do **not** carry the non-physical signature. All are
+  `EN`-delayed runs under `trtol=7` or `reltol=2e-4` whose loop nodes chatter
+  within the rails and miss the settling windows. Their cause is open.
+
+The solver-artifact reading is therefore supported at matrix level only.
 
 ## Scope and what this is not
 

@@ -1,0 +1,136 @@
+{
+  "instances": [
+    {
+      "id": "i-022d3cb48b6fe679d",
+      "type": "m6i.4xlarge",
+      "az": "us-east-1f",
+      "state": "running",
+      "lifecycle": "on-demand",
+      "launch_time": "2026-12-26T22:53:15+00:00",
+      "job_id": "rs-20261226T225225Z-eb522cd9-s00",
+      "image_profile": "heavy"
+    },
+    {
+      "id": "i-0921b5d3e161c84f0",
+      "type": "c7i.4xlarge",
+      "az": "us-east-1c",
+      "state": "running",
+      "lifecycle": "spot",
+      "launch_time": "2026-12-26T23:48:18+00:00",
+      "job_id": "klt-sim-2cdc0671e885",
+      "image_profile": "sim"
+    },
+    {
+      "id": "i-070752b6cca3309d3",
+      "type": "c7i.4xlarge",
+      "az": "us-east-1d",
+      "state": "running",
+      "lifecycle": "spot",
+      "launch_time": "2026-12-27T00:06:51+00:00",
+      "job_id": "klt-sim-af2906c255ec",
+      "image_profile": "sim"
+    },
+    {
+      "id": "i-097716dcf2d4ed913",
+      "type": "m6i.4xlarge",
+      "az": "us-east-1d",
+      "state": "running",
+      "lifecycle": "spot",
+      "launch_time": "2026-12-27T00:04:26+00:00",
+      "job_id": "klt-sim-63bc27eac727",
+      "image_profile": "sim"
+    },
+    {
+      "id": "i-07a12c3e8b270f97a",
+      "type": "m6i.4xlarge",
+      "az": "us-east-1d",
+      "state": "running",
+      "lifecycle": "spot",
+      "launch_time": "2026-12-26T23:33:33+00:00",
+      "job_id": "klt-sim-83c334c612f0",
+      "image_profile": "simlong"
+    },
+    {
+      "id": "i-0ab0a252ffea167f8",
+      "type": "c7i.4xlarge",
+      "az": "us-east-1d",
+      "state": "running",
+      "lifecycle": "spot",
+      "launch_time": "2026-12-27T00:12:40+00:00",
+      "job_id": "klt-sim-76d2b4b2a394",
+      "image_profile": "sim"
+    }
+  ],
+  "instance_count": 6,
+  "instance_cap": 50,
+  "vcpus_in_use": 96,
+  "vcpu_budget": 224,
+  "vcpus_reserved": 192,
+  "reservation_count": 6,
+  "oldest_reservation_at": "2026-12-25T02:06:28Z",
+  "vcpus_waiting": 64,
+  "waiting_launch_count": 2,
+  "reservations": [
+    {
+      "id": "2026-12-27T00:13:01Z.29190922823817818",
+      "kind": "dated",
+      "vcpu": 32,
+      "written_at": "2026-12-27T00:13:03Z",
+      "job_id": "rs-20261226-issue288-a4-s00",
+      "waiting": true,
+      "job_state": null,
+      "gate": null
+    },
+    {
+      "id": "2026-12-27T00:13:02Z.3086643298216927",
+      "kind": "dated",
+      "vcpu": 32,
+      "written_at": "2026-12-27T00:13:03Z",
+      "job_id": "klt-sim-7af92b1736d3",
+      "waiting": true,
+      "job_state": null,
+      "gate": null
+    },
+    {
+      "id": "request-2026-12-25T02:06:26Z.12882501267610420",
+      "kind": "request",
+      "vcpu": 32,
+      "written_at": "2026-12-25T02:06:28Z",
+      "job_id": "klt-sim-462908d2e9bc",
+      "waiting": false,
+      "job_state": "unknown",
+      "gate": "armed"
+    },
+    {
+      "id": "request-2026-12-25T13:23:23Z.18078732214624453",
+      "kind": "request",
+      "vcpu": 32,
+      "written_at": "2026-12-25T13:23:27Z",
+      "job_id": "klt-sim-6fae6101b8f5",
+      "waiting": false,
+      "job_state": "done",
+      "gate": "armed"
+    },
+    {
+      "id": "request-2026-12-25T21:51:31Z.19975842721414282",
+      "kind": "request",
+      "vcpu": 32,
+      "written_at": "2026-12-25T21:51:35Z",
+      "job_id": "klt-sim-afdb52ff84a3",
+      "waiting": false,
+      "job_state": "failed",
+      "gate": "armed"
+    },
+    {
+      "id": "request-2026-12-26T07:05:28Z.1552844862228472",
+      "kind": "request",
+      "vcpu": 32,
+      "written_at": "2026-12-26T07:05:38Z",
+      "job_id": "klt-sim-1d2a010f62be",
+      "waiting": false,
+      "job_state": "unknown",
+      "gate": "armed"
+    }
+  ],
+  "observed_at": "2026-12-27T00:13:14Z"
+}

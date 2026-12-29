@@ -835,6 +835,7 @@
    "XCTIM"
   ],
   "options": {
+   "compare_mos_flavour": true,
    "compare_parameters": {
     "pnp": [
      "NE"

@@ -1,0 +1,11 @@
+* Synthetic RESETn trace for the release-stability companion rows (issue #748).
+* The ramp stimulus and solver options are the block ramp bench's (pextb/tb-ramp.spice);
+* the DUT is replaced by one voltage source on resetn so the trace shape is known.
+VSET VSETN 0 3.3
+BVDD vdd 0 V = min(v(VSETN), {10000}*time)
+* runt above V_IL and below V_IH, then release and hold
+VRST resetn 0 PWL(0 0 0.4m 0 0.5m 1.5 0.5m 1.5 0.6m 0 0.9m 0 1.0m 3.3 40m 3.3)
+.options method=gear trtol=50
+.control
+set ng_nomodcheck
+.endc

@@ -23,7 +23,9 @@ Run: python3 -I sim/iq-top/test_natural_reset.py
 from __future__ import annotations
 
 import copy
+import gzip
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -35,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import iq_checker as qc  # noqa: E402
 import run_iq_campaign as rc  # noqa: E402
+from test_campaign_isolation import NZ, assert_cited_trace, cited_times, citing_wave  # noqa: E402
 
 MAN = rc.sim_common.load_manifest(rc.MANIFEST)
 NAT, TOP = rc.NATURAL, MAN["natural_reset"]["supply_v"][-1]
@@ -320,6 +323,59 @@ class NaturalRecord(unittest.TestCase):
         md = rc.render_md(rec)
         self.assertIn("No point produced a value", md)
         self.assertNotIn("| all | 75 / 75 |", md)
+
+    def test_the_record_stages_the_scrubbed_report_and_refusal_under_the_state_tag(self):
+        """Issue #733: which of klt's two outputs reach the evidence store, under which name and with which bytes."""
+        self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
+        d = self.rd / NAT / self.tag
+        good = json.dumps({**json.loads((d / "report.json").read_text()), "log": f"{self.rd}/klt.log"})
+        refusal = json.dumps({"error": {"code": "batch_no_capacity", "message": f"full: {self.rd}/job, /home/worker/spool"}}) + "\n"
+        report_out = {f"{NAT}.klt-report.json": rc.scrub(good, self.rd).encode()}
+        stderr_out = {f"{NAT}.klt.stderr": refusal.replace(str(self.rd), "<build>").replace("/home/worker", "<home>").encode()}
+        self.assertIn(b'"<build>/klt.log"', report_out[f"{NAT}.klt-report.json"])
+        for case, report, stderr, expected in (
+                ("report, blank stderr", good, " \n", report_out),
+                ("report, no stderr", good, None, report_out),
+                ("report and stderr", good, refusal, report_out | stderr_out),
+                ("zero-byte report, refusal", "", refusal, stderr_out),
+                ("no report, refusal", None, refusal, stderr_out),
+                ("zero-byte report, blank stderr", "", "\n", {}),
+                ("neither", None, None, {})):
+            with self.subTest(case):
+                for name, text in (("report.json", report), ("klt.stderr", stderr)):
+                    (d / name).unlink(missing_ok=True)
+                    if text is not None:
+                        (d / name).write_text(text)
+                for out in ("records", "stage", "netlist-snapshots"):  # each case records afresh
+                    shutil.rmtree(self.root / out, ignore_errors=True)
+                self.record()
+                staged, = (self.root / "stage" / rc.SLUG).iterdir()
+                self.assertEqual({p.name: p.read_bytes() for p in staged.iterdir() if not p.name.endswith(".traces.json.gz")}, expected)
+
+    def test_the_stored_trace_keeps_the_nodes_and_samples_the_record_cites(self):
+        """Issue #821: the trace `record` stages holds every node and the exact exit sample each of its points cites, from a waveform JSON and from a rawfile klt left unconverted."""
+        self.assertEqual(rc.main(["run", "--run-id", "nat", "--state", NAT, "--allow-dirty", "--jobs", "1"]), 0)
+        d = self.rd / NAT / self.tag
+        rep = json.loads((d / "report.json").read_text())
+        json_cid, raw_cid = rc.corner_id("tt", 27, TOP), rc.corner_id("ss", -40, TOP)
+        wave = citing_wave(NAT, TOP)
+        wp, rawp = self.root / "cited.json", self.root / "cited.raw"
+        wp.write_text(json.dumps(wave_doc(wave)))
+        rc.sim_common.write_raw_fixture(rawp, wave)
+        for c in rep["corners"]:
+            cid = rc.corner_id(c["process"], c["temperature_c"], c["supply_v"]["vset"])
+            if cid in (json_cid, raw_cid):
+                c["artifacts"] = {"waveform": str(wp)} if cid == json_cid else {"raw": str(rawp)}
+        (d / "report.json").write_text(json.dumps(rep))
+        rec = self.record()
+        staged, = (self.root / "stage" / rc.SLUG).iterdir()
+        traces = json.loads(gzip.decompress((staged / f"{NAT}.traces.json.gz").read_bytes()))
+        for cid in (json_cid, raw_cid):
+            with self.subTest(cid):
+                assert_cited_trace(self, traces[cid], rec["points"][NAT][cid])
+                self.assertEqual(traces[cid]["time_s"][-1], wave["time"][-1])
+        self.assertEqual([rec["points"][NAT][c].get("graded_from") for c in (json_cid, raw_cid)], [None, "rawfile-stream"])
+        self.assertEqual([cited_times(rec["points"][NAT][c]) for c in (json_cid, raw_cid)], [[(NZ, wave["time"][300], 5.0)]] * 2)
 
 
 if __name__ == "__main__":

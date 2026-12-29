@@ -1,0 +1,123 @@
+{
+  "slug": "dr003-rows-temp-core-startup-en-delayed-control",
+  "title": "DR-003 endpoint solver control for temp_core cold start, with EN released after the supply is up (the DR-002 ordering): the campaign bench under the 2 ms supply ramp (`ramp2m`), harness-graded",
+  "claim": "Issue #615, DR-011 -- the declared solver control for sim/dr003-rows-temp-core-startup-en-delayed-check/. The same DUT (the live testbench, so the current committed design), the same EN ordering and the same 20 DR-003 endpoint conditions as the campaign, under the `ramp2m` variant of sim/temp-core-startup-solver/run_solver_sweep.py `VARIANTS`: the 0 -> vsup supply ramp slowed from 100 us to 2 ms, the integration options (`method=gear`, `trtol=50`, default reltol) and the 10 ms window unchanged, EN released 200 us after the ramp ends and over 50 us, as before (2.2 ms to 2.25 ms). NOT a spec-row check and not a claim about the rows: no measurement declares a spec_row, the harness grades the eight source windows, and the record is diagnostic evidence for the per-point disposition of the campaign's FAILs (DR-011). It runs every endpoint of the campaign, not a subset chosen after the campaign's results, so each suspect point is compared like for like and no corner is selected because of its verdict.",
+  "provenance": "schematic",
+  "provenance_source": "../temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+  "schematic": "../temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch",
+  "statistical_convention": "N/A (corner-matrix check, not a distribution claim)",
+  "corners": {
+    "process": [
+      "tt",
+      "ss",
+      "ff",
+      "sf",
+      "fs"
+    ],
+    "temperature_c": [
+      -40,
+      125
+    ],
+    "supply_v": [
+      2.97,
+      3.63
+    ]
+  },
+  "deck": {
+    "options": [
+      "wnflag=1",
+      "method=gear",
+      "trtol=50"
+    ],
+    "params": {
+      "tramp": "2m",
+      "ten_start": "2.2m",
+      "ten_end": "2.25m",
+      "tstop": "10m"
+    },
+    "supply_param": "vsup",
+    "analyses": [
+      "tran 10u 10m uic",
+      "let nlast = length(v(ptat))-1"
+    ]
+  },
+  "measurements": [
+    {
+      "name": "ptat",
+      "expr": "v(ptat)[nlast]",
+      "unit": "V",
+      "min": 0.3,
+      "max": 2.6,
+      "note": "sim/temp-core-startup-en-delayed/'s own `ptat` bound, unchanged (0.3..2.6 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Same window as sim/temp-core-startup/'s own ptat measurement (see that manifest for the full derivation) -- settled PTAT at t=tstop, open circuit, generous harness-liveness band around design/temp_core.md's own untrimmed DC spot-check table, NOT a spec claim."
+    },
+    {
+      "name": "ptat_settled",
+      "expr": "abs(v(ptat)[nlast] - v(ptat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "sim/temp-core-startup-en-delayed/'s own `ptat_settled` bound, unchanged (0..0.001 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Settling guard, same convention as sim/temp-core-startup/ and sim/bias-core-startup/: PTAT must move less than 1 mV over the last 100 output steps (1 ms of the 10 ms window), well past both the 100 us supply ramp and the 350 us EN release at every corner."
+    },
+    {
+      "name": "ctat",
+      "expr": "v(ctat)[nlast]",
+      "unit": "V",
+      "min": 0.2,
+      "max": 1.1,
+      "note": "sim/temp-core-startup-en-delayed/'s own `ctat` bound, unchanged (0.2..1.1 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Same window as sim/temp-core-startup/'s own ctat measurement."
+    },
+    {
+      "name": "ctat_settled",
+      "expr": "abs(v(ctat)[nlast] - v(ctat)[nlast-100])",
+      "unit": "V",
+      "min": 0.0,
+      "max": 0.001,
+      "note": "sim/temp-core-startup-en-delayed/'s own `ctat_settled` bound, unchanged (0..0.001 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Settling guard for CTAT, same convention as ptat_settled."
+    },
+    {
+      "name": "na",
+      "expr": "v(xdut.na)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "sim/temp-core-startup-en-delayed/'s own `na` bound, unchanged (-1..4.7 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Physicality guard (sim/README.md Branch selection rule 4), same as sim/temp-core-startup/'s own na measurement: XDUT.NA is one of the two error-amplifier/DeltaVBE loop nodes internal to temp_core. Bound is the rails plus about a volt of margin (VSS - 1 V .. VDD + 1 V, using the matrix's own 3.63 V supply ceiling as the fixed upper number) -- a false convergence to a degenerate/non-physical branch fails this loudly instead of reading as a plausible number."
+    },
+    {
+      "name": "nb",
+      "expr": "v(xdut.nb)[nlast]",
+      "unit": "V",
+      "min": -1.0,
+      "max": 4.7,
+      "note": "sim/temp-core-startup-en-delayed/'s own `nb` bound, unchanged (-1..4.7 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Same rail-bound physicality guard as na, on the loop's other DeltaVBE node."
+    },
+    {
+      "name": "isup",
+      "expr": "-i(v1)[nlast]",
+      "unit": "A",
+      "min": 1e-08,
+      "max": 5e-05,
+      "note": "sim/temp-core-startup-en-delayed/'s own `isup` bound, unchanged (1e-08..5e-05 A), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: Total quiescent supply current at t=tstop (bias_core + temp_core together, both drawing from V1; EN's own source V2 carries no rail current). Same bound and same rationale as sim/temp-core-startup/'s own isup measurement -- the sign (via the leading '-') rejects the non-physical negative-supply-current artifact this experiment's cold-start method exists to avoid."
+    },
+    {
+      "name": "bias_ok",
+      "expr": "v(bias_ok)[nlast]",
+      "unit": "V",
+      "min": 2.0,
+      "max": 3.7,
+      "note": "sim/temp-core-startup-en-delayed/'s own `bias_ok` bound, unchanged (2..3.7 V), graded by the harness: the control keeps the same physicality guards and branch and settling windows as the campaign it is the control for (DR-011). Source derivation: bias_core's own settle flag, read from the XBIAS instance this testbench needs to drive IBIAS -- same rationale as sim/temp-core-startup/'s own bias_ok measurement."
+    }
+  ],
+  "spread_checks": [
+    {
+      "measurement": "ptat",
+      "min_spread": 0.02,
+      "note": "Corner-blindness guard, same convention as sim/temp-core-startup/'s own spread check."
+    }
+  ],
+  "notes": [
+    "The testbench is sim/temp-core-startup-en-delayed/testbench/tb_temp_core_startup_en_delayed.sch, referenced rather than copied: one schematic and one hash behind the source experiment, the campaign and this control. The only differences from sim/dr003-rows-temp-core-startup-en-delayed-check/experiment.json's deck are the `tramp` parameter (2 m instead of 100 u) and the EN release timing (`ten_start` 2.2 m, `ten_end` 2.25 m: the same 200 us settle and 50 us release edge, shifted with the ramp, as `ramp2m` in sim/temp-core-startup-solver/run_solver_sweep.py).",
+    "DR-011 declares this variant as the control before any result is read, on the committed evidence of the current-pin solver sweep (sim/temp-core-startup-solver/, record 20261221-040936-0e9f2ebe-ruling-disposition): `ramp2m` is the variant with the fewest FAILs in both EN orderings (EN tied high 45/45, EN released late 41/45), so a FAIL under it is least likely to be the control's own artifact. That sweep ran the pre-#455 `bias_core`; this record is the like-for-like control on the current design.",
+    "The record is harness-graded and untagged on purpose: a control under a changed stimulus is not the row check DR-011 defines, so it cites no row and its envelope is not preserved as item 5 or item 8 evidence. Its raw logs go to the artifact store and its record, netlist snapshot and artifact manifest are committed like any other run's.",
+    "The same caveats as sim/temp-core-startup-en-delayed/experiment.json apply: default reltol, `method=gear`/`trtol=50` for wall-clock tractability, the guards rather than the tolerance as the defense (sim/README.md rules 5 and 6). One ramp, 1.65 kV/s at 3.3 V: a control, not ramp-rate coverage."
+  ]
+}

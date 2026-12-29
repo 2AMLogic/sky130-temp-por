@@ -80,7 +80,7 @@
       "generator": null,
       "cell_name": "bias_core_mirror_amp",
       "source_path": "../bias_core_mirror_amp/bias_core_mirror_amp.gds",
-      "source_digest": "sha256:07c43e73b161e1c215096d0293b074ba93fc517e405e3d8ebc358af670b079ed",
+      "source_digest": "sha256:4eb418173c76184ee10a6863b0ba6cd1edd98c8727ccf7cec0fbe2d13c65620d",
       "offset_um": {
         "x": 0.0,
         "y": 100.0
@@ -88,7 +88,7 @@
       "bbox_um": {
         "x0": -6.5,
         "y0": 94.0,
-        "x1": 87.965,
+        "x1": 88.02,
         "y1": 165.17
       },
       "orientation": "none",
@@ -143,15 +143,15 @@
       "generator": null,
       "cell_name": "bias_core_startup",
       "source_path": "../bias_core_startup/bias_core_startup.gds",
-      "source_digest": "sha256:592e3ba301934388f0f63a647ce0d825490de552632a473bac000a8be71c3113",
+      "source_digest": "sha256:b89e794d96708c4d69504721f4118bbe57a124f96d5c68ddc4c69ae8f6672ad3",
       "offset_um": {
         "x": 1350.0,
         "y": 100.0
       },
       "bbox_um": {
         "x0": 1310.0,
-        "y0": 99.85,
-        "x1": 1404.165,
+        "y0": 99.82,
+        "x1": 1404.22,
         "y1": 113.17
       },
       "orientation": "none",
@@ -164,7 +164,7 @@
       "generator": null,
       "cell_name": "bias_core_settle_flag",
       "source_path": "../bias_core_settle_flag/bias_core_settle_flag.gds",
-      "source_digest": "sha256:79ed4defb9ad22ccdd3141a56d98aad423d2edb7169c8743607394f174f0fe60",
+      "source_digest": "sha256:e3e7f9e4f3e6c311ac9a3c73718cee3dd65a3bc41a82128b5456ae3c1fbeed6c",
       "offset_um": {
         "x": 5450.0,
         "y": 100.0
@@ -172,7 +172,7 @@
       "bbox_um": {
         "x0": 5443.5,
         "y0": 94.0,
-        "x1": 5529.99,
+        "x1": 5530.17,
         "y1": 143.17
       },
       "orientation": "none",
@@ -974,6 +974,9 @@
       "name": "sky130A",
       "source": "search root: ~/.ciel",
       "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "ambiguous_sources": [
+        "search root: ~/.volare"
+      ],
       "install": {
         "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
         "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",

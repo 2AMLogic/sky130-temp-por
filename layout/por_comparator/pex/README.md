@@ -31,8 +31,8 @@ record) but **the extracted side could not be graded** (`status: error`, 2 error
 1. **Pin order.** The extracted `.SUBCKT` lists pins alphabetically (`BIAS_OK IBIAS POR_RAW VDD VREF VSS`) while the testbench
    instantiates positionally; the DUT is wired to the wrong nets and POR_RAW never toggles. Already filed upstream:
    [2AMLogic/klayout-tools#2890](https://github.com/2AMLogic/klayout-tools/issues/2890) (no new issue filed).
-2. **MOS flavour.** The layout carries no `hvi` marker (`../README.md` Known gaps 1), so all 18 MOS extract as `sky130_fd_pr__{n,p}fet_01v8`
-   while the design uses `..._g5v0d10v5`. `klt pex` reports this correctly in `model_mismatch`. Upstream
+2. **MOS flavour** (closed by #467, last section). The layout carried no `hvi` marker, so all 18 MOS extracted as `sky130_fd_pr__{n,p}fet_01v8`
+   while the design uses `..._g5v0d10v5`. `klt pex` reported this correctly in `model_mismatch`. Upstream
    [#1912](https://github.com/2AMLogic/klayout-tools/issues/1912) / [#2402](https://github.com/2AMLogic/klayout-tools/issues/2402) cover it.
 
 ## Derived simulation netlist (what the campaign actually ran)
@@ -151,13 +151,8 @@ on its own (`sides.extracted` corner status `pass`, `produced_value: true`):
 **MOS flavour: unchanged, and not a tool gap.** `model_mismatch` still reports
 the 18 MOS extracting as `sky130_fd_pr__{n,p}fet_01v8` against the design's
 `..._g5v0d10v5` (12 n + 6 p; `res_xhigh_po` matches 3/3) -- a property of the
-committed stream (no `hvi` marker, `../README.md` Known gaps 1), not of the
-tool. Retirement is the re-render at a bumped pin: the guard-ringed-marker
-blocker [klayout-tools#6025](https://github.com/2AMLogic/klayout-tools/issues/6025)
-closed 2026-11-18 (fix [klayout-tools#6185](https://github.com/2AMLogic/klayout-tools/pull/6185),
-commit `89b2cc61a9c4`), but that fix sits 1091 commits past the `v0.9.2` tag
-and is in no klt release yet -- the pin bump and `hvi` re-render are tracked in
-[#467](https://github.com/2AMLogic/sky130-temp-por/issues/467). `klt pex` grades
+stream committed then (no `hvi` marker), not of the
+tool. It is closed by the marked re-render in the next section. `klt pex` grades
 this run `pass` with the mismatch disclosed in `model_mismatch.detail`, so the
 delta values above compare the layout's drawn `W`/`L` in the 1.8 V model
 domain -- the same disclosure the hand-derived campaign netlist carried.
@@ -181,3 +176,45 @@ committed campaign records remain reproducible.
 `--wait-for-capacity`, `--submit-only`/`--attach`, `--max-units-per-job`) -- a
 corner grid can go through the batch fleet the same way `klt sim`'s does; no
 upstream dispatch gap to file.
+
+## Run on the `hvi`-marked stream (issue #467): no model mismatch
+
+The same testbench (`pextb/`, unchanged) on the re-rendered `../por_comparator.gds`,
+whose 18 5 V MOS now carry their `hvi` marker. klt `0.10.1.dev489+gae519b7923a1`
+(`ae519b7923a1`, the `layout/pdk.json` pin), KLayout 0.30.14, `--pdk-root ~/.ciel`
+(open_pdks `f6eeac7dad0…`), one corner (tt / 27 C / 3.63 V), backend `local`.
+
+| file | what |
+|---|---|
+| `klt-pex.hvi.report.json` | the `klt pex` report -- **status `pass`**, 2/2 delta rows, **`model_mismatch: null`** |
+| `por_comparator.pex.hvi.spice` | its raw extraction (21 devices, 15 nets) |
+
+| spec row (tt/3.63V/27C) | schematic | extracted | delta |
+|---|---|---|---|
+| `vpor_up_approx` | 2.69504 V | 2.69499 V | -0.002 % |
+| `vpor_down_approx` | 2.54701 V | 2.54548 V | -0.06 % |
+
+All 18 MOS extract as `sky130_fd_pr__{n,p}fet_g5v0d10v5`, the models the design
+uses, with no netlist rewrite. These deltas are therefore parasitics on the
+design's own device models, which the two earlier reports could not show.
+
+- **`body_bias.status`: `biased`** (0 unbiased devices, nets or PMOS body nets).
+- **`extraction.model`**: lumped RC, as before. Quoted from the report:
+  - capacitance: "net-to-ground for every net's own (non-coupled)
+    area/perimeter, plus net-to-net for the vertical-overlap coupling";
+  - coupling: "vertical overlap (crossover) unconditionally", plus lateral
+    coupling "only for a net pair naming one of the caller's declared
+    `--critical-net` nets" (none declared);
+  - resistance: "single lumped series resistance per net, distributed as a star
+    across that net's device terminals";
+  - frequency: "quasi-static -- one frequency-independent R and C per net".
+
+**One nominal corner only.** It is not a PVT result and makes no spec claim. The
+block-level grid is #454. Reproduce from this directory:
+
+    klt pex ../por_comparator.gds pextb/request.json --deck sky130 --pdk sky130A \
+      --pdk-root ~/.ciel --pins VDD,VSS,IBIAS,VREF,BIAS_OK,POR_RAW --backend local \
+      -o por_comparator.pex.hvi.spice --format json > klt-pex.hvi.report.json
+
+Pass `-o`. Without it `klt pex` writes the parasitic netlist to
+`../por_comparator.spice`, over the committed LVS-side extraction.

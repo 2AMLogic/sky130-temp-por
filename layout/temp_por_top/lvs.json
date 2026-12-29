@@ -2,14 +2,14 @@
   "schema_version": 3,
   "engine": "klayout",
   "layout": {
-    "path": "layout/temp_por_top/temp_por_top.spice",
+    "path": "layout/temp_por_top/temp_por_top.gds",
     "scope": "repo"
   },
   "reference": {
     "path": "layout/temp_por_top/temp_por_top.ref.spice",
     "scope": "repo"
   },
-  "top": "TEMP_POR_TOP",
+  "top": "temp_por_top",
   "reference_top": "TEMP_POR_TOP",
   "reference_conversion": {
     "form": "subckt-call",
@@ -37,7 +37,7 @@
     "power_connectivity": null,
     "anchor_top_level_pins": null,
     "strict_top_level_pin_count": false,
-    "compare_mos_flavour": false,
+    "compare_mos_flavour": true,
     "ignore_mos_bulk": false,
     "supply_nets": [
       "GND",
@@ -82,10 +82,10 @@
   },
   "device_parameter_coverage": [
     {
-      "class": "NFET",
+      "class": "nfet__hvi",
       "device_kind": "mos",
-      "layout_devices": 62,
-      "reference_devices": 62,
+      "layout_devices": 61,
+      "reference_devices": 61,
       "compared": [
         "L",
         "W"
@@ -110,7 +110,35 @@
       ]
     },
     {
-      "class": "PFET",
+      "class": "nfet__nvt",
+      "device_kind": "mos",
+      "layout_devices": 1,
+      "reference_devices": 1,
+      "compared": [
+        "L",
+        "W"
+      ],
+      "not_compared": [
+        {
+          "parameter": "AS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "AD",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PS",
+          "reason": "secondary"
+        },
+        {
+          "parameter": "PD",
+          "reason": "secondary"
+        }
+      ]
+    },
+    {
+      "class": "pfet__hvi",
       "device_kind": "mos",
       "layout_devices": 53,
       "reference_devices": 53,
@@ -184,13 +212,14 @@
     }
   ],
   "mismatches_omitted": false,
-  "mismatch_count": 8,
+  "mismatch_count": 9,
   "error_count": 0,
   "category_counts": {
     "device.geometry_not_compared": 2,
     "device.parameter_excluded": 2,
     "device.placeholder_value": 2,
-    "topology.flattened": 2
+    "topology": 2,
+    "topology.flattened": 1
   },
   "category_error_counts": {},
   "counts": {
@@ -205,24 +234,37 @@
       "matched": 154
     },
     "pins": {
-      "layout": 9,
+      "layout": 71,
       "reference": 5,
-      "matched": 9
+      "matched": 71
     }
   },
   "pin_set_difference": {
     "deck_synthesized_layout_pins": [],
     "layout_only_pins": [
-      "BIAS_OK|BIAS_OK",
-      "EN|RESETN",
-      "IBIAS|IBIAS",
-      "POR_RAW",
-      "VDD|VDD",
-      "VREF|VREF",
-      "VSS|VSS"
+      "BIAS_OK,bias_ok",
+      "BIAS_OKB",
+      "CMPO",
+      "ec",
+      "EN,RESETn",
+      "ENB",
+      "er",
+      "IBIAS,ibias",
+      "ks1",
+      "ks2",
+      "ks3",
+      "ks4",
+      "M1D",
+      "M2D",
+      "M3D",
+      "N1",
+      "N2",
+      "NA",
+      "NB",
+      "NBG"
     ],
-    "layout_only_pins_count": 7,
-    "layout_only_pins_truncated": false,
+    "layout_only_pins_count": 57,
+    "layout_only_pins_truncated": true,
     "reference_only_pins": [
       "RESETN",
       "VDD",
@@ -231,7 +273,13 @@
     "reference_only_pins_count": 3,
     "reference_only_pins_truncated": false
   },
-  "ignored_layers": [],
+  "ignored_layers": [
+    {
+      "layer": 95,
+      "datatype": 20,
+      "shapes": 131
+    }
+  ],
   "warnings": [],
   "device_classes": [
     "nfet",
@@ -253,14 +301,7 @@
     "engine": "klayout",
     "engine_version": "0.30.14",
     "netgen_binary": null,
-    "layout_sha256": "cc3f618b8043fb4edcd0293c0f554ac0410c4d2dbbbdf40ce09a619e50f402e0",
-    "layout_netlist_closure": [
-      {
-        "path": "layout/temp_por_top/temp_por_top.spice",
-        "scope": "repo",
-        "sha256": "cc3f618b8043fb4edcd0293c0f554ac0410c4d2dbbbdf40ce09a619e50f402e0"
-      }
-    ],
+    "layout_sha256": "ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813",
     "reference_sha256": "c6249c56777378ef1c4ac46533f299b97e40df88e1927f51faa6292223dbcbd9",
     "extracted_netlist": null
   },
@@ -276,8 +317,8 @@
       "released": false
     },
     "input": {
-      "content_hash": "sha256:cc3f618b8043fb4edcd0293c0f554ac0410c4d2dbbbdf40ce09a619e50f402e0",
-      "role": "netlist"
+      "content_hash": "sha256:ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813",
+      "role": "layout"
     },
     "klayout_version_mismatch": true
   },
@@ -340,13 +381,13 @@
     {
       "category": "device.parameter_excluded",
       "severity": "warning",
-      "description": "options.compare_parameters scoped device class 'PNP' to compare only ['NE'] -- 'AE' was excluded from this compare and is NOT verified; a 'match' does not confirm the two sides agree on it (see docs/cli/lvs.md, 'device.parameter_excluded')",
+      "description": "options.compare_parameters scoped device class 'pnp' to compare only ['NE'] -- 'AE' was excluded from this compare and is NOT verified; a 'match' does not confirm the two sides agree on it (see docs/cli/lvs.md, 'device.parameter_excluded')",
       "side": "both",
       "net": null,
       "device": {
         "layout": null,
         "reference": null,
-        "class": "PNP"
+        "class": "pnp"
       },
       "property": null,
       "details": {
@@ -420,7 +461,7 @@
     {
       "category": "device.placeholder_value",
       "severity": "warning",
-      "description": "reference device class 'SKY130_FD_PR__MODEL__CAP_MIM' was converted from a subcircuit call (request.reference.form: \"subckt-call\"), so its 'C' value is the literal 0 placeholder on all 8 reference instance(s) -- klt lvs has no PDK sheet-resistance/capacitance-per-area data to compute a real one. 'C' was therefore excluded from this compare on both sides (layout: 8 instance(s), C 7.656e-14..1.58928e-12) and the two sides were paired on topology alone -- that dimension of the compare is not independently verified. Supply a reference in the plain-element form carrying real 'C' values to compare it (see docs/cli/lvs.md, 'device.placeholder_value')",
+      "description": "reference device class 'SKY130_FD_PR__MODEL__CAP_MIM' was converted from a subcircuit call (request.reference.form: \"subckt-call\"), so its 'C' value is the literal 0 placeholder on all 8 reference instance(s) -- klt lvs has no PDK sheet-resistance/capacitance-per-area data to compute a real one. 'C' was therefore excluded from this compare on both sides (layout: 8 instance(s), C 7.656e-14..1.5892800000000003e-12) and the two sides were paired on topology alone -- that dimension of the compare is not independently verified. Supply a reference in the plain-element form carrying real 'C' values to compare it (see docs/cli/lvs.md, 'device.placeholder_value')",
       "side": "reference",
       "net": null,
       "device": {
@@ -437,9 +478,9 @@
         "layout_values": [
           7.656e-14,
           2.5036e-13,
-          2.9712e-13,
+          2.9712000000000005e-13,
           8.152e-13,
-          1.58928e-12
+          1.5892800000000003e-12
         ]
       },
       "circuit": null,
@@ -447,12 +488,33 @@
       "subcircuit": null
     },
     {
-      "category": "topology.flattened",
+      "category": "topology",
       "severity": "warning",
-      "description": "options.flatten_layout flattened the layout netlist before comparing: 5 circuit(s) were collapsed into 1 top-level circuit(s), substituting every subcircuit-call instance in place -- this compare verified topology only after removing the original hierarchy boundaries on this side (see docs/cli/lvs.md, \"topology.flattened\")",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'nfet'",
       "side": "layout",
       "net": null,
-      "device": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "nfet"
+      },
+      "property": null,
+      "details": null,
+      "circuit": null,
+      "instance": null,
+      "subcircuit": null
+    },
+    {
+      "category": "topology",
+      "severity": "warning",
+      "description": "device class has no counterpart on the other side, but no devices of this class were extracted either -- not a real topology mismatch: 'pfet'",
+      "side": "layout",
+      "net": null,
+      "device": {
+        "layout": null,
+        "reference": null,
+        "class": "pfet"
+      },
       "property": null,
       "details": null,
       "circuit": null,
@@ -475,498 +537,498 @@
   ],
   "net_correspondence": [
     {
-      "layout": "BIAS__BIAS_CORE_1_EC",
-      "layout_id": 29,
+      "layout": "ec",
+      "layout_id": 8,
       "reference": "BIAS_EC",
       "reference_id": 14,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_ER",
-      "layout_id": 28,
+      "layout": "er",
+      "layout_id": 1,
       "reference": "BIAS_ER",
       "reference_id": 15,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_KS1",
-      "layout_id": 19,
+      "layout": "ks1",
+      "layout_id": 15,
       "reference": "BIAS_KS1",
       "reference_id": 21,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_KS2",
-      "layout_id": 18,
+      "layout": "ks2",
+      "layout_id": 14,
       "reference": "BIAS_KS2",
       "reference_id": 22,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_KS3",
-      "layout_id": 17,
+      "layout": "ks3",
+      "layout_id": 13,
       "reference": "BIAS_KS3",
       "reference_id": 23,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_KS4",
-      "layout_id": 16,
+      "layout": "ks4",
+      "layout_id": 12,
       "reference": "BIAS_KS4",
       "reference_id": 24,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_N1",
-      "layout_id": 13,
+      "layout": "N1",
+      "layout_id": 6,
       "reference": "BIAS_N1",
       "reference_id": 18,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_N2",
-      "layout_id": 12,
+      "layout": "N2",
+      "layout_id": 3,
       "reference": "BIAS_N2",
       "reference_id": 19,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NA",
-      "layout_id": 24,
+      "layout": "NA",
+      "layout_id": 16,
       "reference": "BIAS_NA",
       "reference_id": 9,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NB",
-      "layout_id": 26,
+      "layout": "NB",
+      "layout_id": 2,
       "reference": "BIAS_NB",
       "reference_id": 13,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NBG",
-      "layout_id": 9,
+      "layout": "NBG",
+      "layout_id": 10,
       "reference": "BIAS_NBG",
       "reference_id": 12,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NBTOP",
-      "layout_id": 23,
+      "layout": "nbtop",
+      "layout_id": 0,
       "reference": "BIAS_NBTOP",
       "reference_id": 11,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NKG",
-      "layout_id": 15,
+      "layout": "nkg",
+      "layout_id": 18,
       "reference": "BIAS_NKG",
       "reference_id": 25,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NKM",
-      "layout_id": 14,
+      "layout": "nkm",
+      "layout_id": 11,
       "reference": "BIAS_NKM",
       "reference_id": 26,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NOKL",
-      "layout_id": 20,
+      "layout": "nokl",
+      "layout_id": 7,
       "reference": "BIAS_NOKL",
       "reference_id": 29,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NOKO",
-      "layout_id": 21,
+      "layout": "noko",
+      "layout_id": 9,
       "reference": "BIAS_NOKO",
       "reference_id": 28,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NOKX",
-      "layout_id": 22,
+      "layout": "nokx",
+      "layout_id": 17,
       "reference": "BIAS_NOKX",
       "reference_id": 30,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NT",
-      "layout_id": 25,
+      "layout": "NT",
+      "layout_id": 22,
       "reference": "BIAS_NT",
       "reference_id": 17,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_NZ",
-      "layout_id": 30,
+      "layout": "NZ",
+      "layout_id": 4,
       "reference": "BIAS_NZ",
       "reference_id": 20,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS_OK|BIAS_OK",
-      "layout_id": 0,
+      "layout": "BIAS_OK|bias_ok",
+      "layout_id": 21,
       "reference": "BIAS_OK",
       "reference_id": 7,
       "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_PB",
-      "layout_id": 10,
+      "layout": "PB",
+      "layout_id": 19,
       "reference": "BIAS_PB",
       "reference_id": 16,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_PG",
-      "layout_id": 11,
+      "layout": "PG",
+      "layout_id": 20,
       "reference": "BIAS_PG",
       "reference_id": 10,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "BIAS__BIAS_CORE_1_TOK",
-      "layout_id": 27,
+      "layout": "tok",
+      "layout_id": 23,
       "reference": "BIAS_TOK",
       "reference_id": 27,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_BIAS_OKB",
-      "layout_id": 31,
+      "layout": "BIAS_OKB",
+      "layout_id": 27,
       "reference": "CMP_BIAS_OKB",
       "reference_id": 31,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_CMPO",
-      "layout_id": 36,
+      "layout": "CMPO",
+      "layout_id": 30,
       "reference": "CMP_CMPO",
       "reference_id": 38,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_N1",
-      "layout_id": 37,
+      "layout": "N1",
+      "layout_id": 6,
       "reference": "CMP_N1",
       "reference_id": 35,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_NA",
-      "layout_id": 34,
+      "layout": "NA",
+      "layout_id": 16,
       "reference": "CMP_NA",
       "reference_id": 37,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_NBG",
-      "layout_id": 32,
+      "layout": "NBG",
+      "layout_id": 10,
       "reference": "CMP_NBG",
       "reference_id": 32,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_SNS",
-      "layout_id": 35,
+      "layout": "SNS",
+      "layout_id": 31,
       "reference": "CMP_SNS",
       "reference_id": 33,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_SNSB",
-      "layout_id": 38,
+      "layout": "SNSB",
+      "layout_id": 26,
       "reference": "CMP_SNSB",
       "reference_id": 34,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_TN",
-      "layout_id": 33,
+      "layout": "TN",
+      "layout_id": 28,
       "reference": "CMP_TN",
       "reference_id": 36,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "CMP__POR_COMPARATOR_1_VDDA",
-      "layout_id": 39,
+      "layout": "VDDA",
+      "layout_id": 32,
       "reference": "CMP_VDDA",
       "reference_id": 39,
-      "pin": false
+      "pin": true
     },
     {
       "layout": "CTAT",
-      "layout_id": 1,
+      "layout_id": 53,
       "reference": "CTAT",
       "reference_id": 3,
       "pin": true
     },
     {
-      "layout": "IBIAS|IBIAS",
-      "layout_id": 3,
+      "layout": "IBIAS|ibias",
+      "layout_id": 24,
       "reference": "IBIAS",
       "reference_id": 5,
       "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_ND1",
-      "layout_id": 47,
+      "layout": "ND1",
+      "layout_id": 38,
       "reference": "POR_ND1",
       "reference_id": 49,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NDG",
-      "layout_id": 43,
+      "layout": "NDG",
+      "layout_id": 35,
       "reference": "POR_NDG",
       "reference_id": 43,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NDGN",
-      "layout_id": 42,
+      "layout": "NDGN",
+      "layout_id": 43,
       "reference": "POR_NDGN",
       "reference_id": 44,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NDGP",
-      "layout_id": 52,
+      "layout": "NDGP",
+      "layout_id": 44,
       "reference": "POR_NDGP",
       "reference_id": 42,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NDL",
+      "layout": "NDL",
       "layout_id": 41,
       "reference": "POR_NDL",
       "reference_id": 41,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NNAND",
-      "layout_id": 49,
+      "layout": "NNAND",
+      "layout_id": 39,
       "reference": "POR_NNAND",
       "reference_id": 52,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_NTS",
-      "layout_id": 51,
+      "layout": "NTS",
+      "layout_id": 46,
       "reference": "POR_NTS",
       "reference_id": 47,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_PDN",
-      "layout_id": 40,
+      "layout": "PDN",
+      "layout_id": 33,
       "reference": "POR_PDN",
       "reference_id": 40,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_PGDG",
-      "layout_id": 44,
+      "layout": "PGDG",
+      "layout_id": 36,
       "reference": "POR_PGDG",
       "reference_id": 45,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_PGDGB",
-      "layout_id": 45,
+      "layout": "PGDGB",
+      "layout_id": 37,
       "reference": "POR_PGDGB",
       "reference_id": 46,
-      "pin": false
+      "pin": true
     },
     {
       "layout": "POR_RAW",
-      "layout_id": 4,
+      "layout_id": 29,
       "reference": "POR_RAW",
       "reference_id": 8,
       "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_RSTB",
-      "layout_id": 50,
+      "layout": "RSTB",
+      "layout_id": 40,
       "reference": "POR_RSTB",
       "reference_id": 51,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_TIM",
-      "layout_id": 46,
+      "layout": "TIM",
+      "layout_id": 45,
       "reference": "POR_TIM",
       "reference_id": 48,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "POR__POR_OUTPUT_CHAIN_1_TRIP",
-      "layout_id": 48,
+      "layout": "TRIP",
+      "layout_id": 34,
       "reference": "POR_TRIP",
       "reference_id": 50,
-      "pin": false
+      "pin": true
     },
     {
       "layout": "PTAT",
-      "layout_id": 5,
+      "layout_id": 57,
       "reference": "PTAT",
       "reference_id": 2,
       "pin": true
     },
     {
-      "layout": "EN|RESETN",
-      "layout_id": 2,
+      "layout": "EN|RESETn",
+      "layout_id": 42,
       "reference": "RESETN",
       "reference_id": 4,
       "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_ENB",
-      "layout_id": 53,
+      "layout": "ENB",
+      "layout_id": 50,
       "reference": "TEMP_ENB",
       "reference_id": 54,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_M1D",
-      "layout_id": 65,
+      "layout": "M1D",
+      "layout_id": 55,
       "reference": "TEMP_M1D",
       "reference_id": 64,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_M2D",
-      "layout_id": 66,
+      "layout": "M2D",
+      "layout_id": 54,
       "reference": "TEMP_M2D",
       "reference_id": 65,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_M3D",
-      "layout_id": 67,
+      "layout": "M3D",
+      "layout_id": 56,
       "reference": "TEMP_M3D",
       "reference_id": 66,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_N1",
-      "layout_id": 61,
+      "layout": "N1",
+      "layout_id": 6,
       "reference": "TEMP_N1",
       "reference_id": 58,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_N2",
-      "layout_id": 62,
+      "layout": "N2",
+      "layout_id": 3,
       "reference": "TEMP_N2",
       "reference_id": 60,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NA",
-      "layout_id": 63,
+      "layout": "NA",
+      "layout_id": 16,
       "reference": "TEMP_NA",
       "reference_id": 59,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NB",
-      "layout_id": 64,
+      "layout": "NB",
+      "layout_id": 2,
       "reference": "TEMP_NB",
       "reference_id": 61,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NBG",
-      "layout_id": 54,
+      "layout": "NBG",
+      "layout_id": 10,
       "reference": "TEMP_NBG",
       "reference_id": 53,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NC\u0007CEC",
-      "layout_id": 68,
+      "layout": "NC|ec",
+      "layout_id": 48,
       "reference": "TEMP_NC",
       "reference_id": 69,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_ND",
-      "layout_id": 58,
+      "layout": "ND",
+      "layout_id": 52,
       "reference": "TEMP_ND",
       "reference_id": 67,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NR",
-      "layout_id": 57,
+      "layout": "NR",
+      "layout_id": 49,
       "reference": "TEMP_NR",
       "reference_id": 68,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NT",
-      "layout_id": 60,
+      "layout": "NT",
+      "layout_id": 22,
       "reference": "TEMP_NT",
       "reference_id": 57,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_NZ",
-      "layout_id": 69,
+      "layout": "NZ",
+      "layout_id": 4,
       "reference": "TEMP_NZ",
       "reference_id": 63,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_PB",
-      "layout_id": 55,
+      "layout": "PB",
+      "layout_id": 19,
       "reference": "TEMP_PB",
       "reference_id": 55,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_PCAS",
-      "layout_id": 56,
+      "layout": "PCAS",
+      "layout_id": 51,
       "reference": "TEMP_PCAS",
       "reference_id": 56,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_PG",
-      "layout_id": 59,
+      "layout": "PG",
+      "layout_id": 20,
       "reference": "TEMP_PG",
       "reference_id": 62,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "TEMP__TEMP_CORE_1_PTAT_TRIM",
-      "layout_id": 70,
+      "layout": "PTAT_TRIM",
+      "layout_id": 47,
       "reference": "TEMP_PTAT_TRIM",
       "reference_id": 70,
-      "pin": false
+      "pin": true
     },
     {
-      "layout": "VDD|VDD",
-      "layout_id": 6,
+      "layout": "VDD|vdd",
+      "layout_id": 5,
       "reference": "VDD",
       "reference_id": 0,
       "pin": true
     },
     {
-      "layout": "VREF|VREF",
-      "layout_id": 7,
+      "layout": "VREF|vref",
+      "layout_id": 25,
       "reference": "VREF",
       "reference_id": 6,
       "pin": true
     },
     {
-      "layout": "VSS|VSS",
-      "layout_id": 8,
+      "layout": "VSS|vss",
+      "layout_id": 58,
       "reference": "VSS",
       "reference_id": 1,
       "pin": true

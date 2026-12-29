@@ -8,11 +8,11 @@
     },
     "2": {
       "file": "manifests/attestations/item-2.json",
-      "content_hash": "sha256:60701fabbff41726cb76412b9cb485fa12a499d6d68c8a7a94cf506063764224"
+      "content_hash": "sha256:99f91f4d55596c5bb684b4db7170f3334fae3057d6bd17db079492a1d7c3489b"
     },
     "3": {
       "file": "layout/temp_por_top/drc.json",
-      "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
+      "content_hash": "sha256:ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813"
     },
     "4": {
       "file": "layout/temp_por_top/lvs.json"
@@ -57,17 +57,33 @@
       {
         "file": "sim/dr003-rows-startup-check/netlist-snapshots/20261203-234637-e3587f4a/batch/klt-report.json",
         "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-temp-core-startup-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-temp-core-startup-en-delayed-check/netlist-snapshots/20261223-165349-a5fb4721/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/dr003-rows-por-chain-check/netlist-snapshots/20261223-174640-91caca65/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
+      },
+      {
+        "file": "sim/supply-ramp-top/netlist-snapshots/20261223-171102-137b59ea-endpoints/batch/klt-report.json",
+        "rows": ["operating-temperature", "supply"]
       }
     ],
     "6": [
       {
-        "file": "manifests/yield/por-thresholds-vup-a21a8ca0/report.json",
+        "file": "manifests/yield/por-thresholds-vup-999676dc/report.json",
         "rows": ["por-thresholds"]
       }
     ],
     "9": {
       "file": "manifests/attestations/item-9.json",
-      "content_hash": "sha256:66aae4aa27d629cc8de2d1af7ebfdd3f1aba80a0e08bc639985b7eecd275b03f"
+      "content_hash": "sha256:adc9476e543799dd7a8ad45d91be7ef5926212414932a2319f84afefc4100d14"
     },
     "10": {
       "file": "manifests/attestations/item-10.json",
@@ -76,7 +92,7 @@
     "11": [
       {
         "file": "layout/temp_por_top/erc.json",
-        "content_hash": "sha256:576e195ab9b2879a06270e698b8bb996e96f7199de8c5c9856d30e291943c11e"
+        "content_hash": "sha256:ca234a2c717503aefa16267b71d90aac9f128884c3c1fc53885031a372e72813"
       },
       {
         "file": "layout/temp_por_top/lvs.json"

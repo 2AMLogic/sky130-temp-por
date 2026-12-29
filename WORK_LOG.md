@@ -10,8 +10,144 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #861**: chore(loom): resync installed Loom to v0.20.200
+
+### 2026-12-28
+
+- **PR #860**: chore(loom): resync installed Loom to v0.20.199
+- **PR #859**: chore(loom): resync installed Loom to v0.20.196
+
+### 2026-12-27
+
+- **PR #857**: chore(signoff): migrate item 9 to mergeable per-file attestation records; pin klt to the --records build (#399)
+- **Issue #399** (closed): Migrate item 9 to mergeable per-file attestation records
+- **PR #855**: chore(loom): resync installed Loom to v0.20.192
+- **PR #854**: refactor(sim): grade the report corner-run already validated (#850)
+- **PR #853**: refactor(pex): read each declared one-corner request once in the partial PEX replay (#851)
+- **PR #852**: tooling(pex): one live, CI-tested copy of the reltol=1e-4 fleet helpers, taking the window's record, scratch and client pin as parameters (#845)
+- **PR #848**: tooling(pex): one live, CI-tested copy of the reltol=1e-4 submit-window harness, pointed at a record instead of copied into it (#845)
+- **PR #847**: refactor(sim): record the brown-out collection event from one report text (#846)
+- **PR #844**: docs(pex): seventh reltol=1e-4 submit window: 0 of 90 units ran; 28 one-corner requests added for the sustained_release corners, and the ledger's four armed holds named (#454)
+- **Issue #850** (closed): Grade the report corner-run already validated
+- **Issue #851** (closed): Read each one-corner request once in the partial PEX replay
+- **Issue #845** (closed): Stop copying the reltol submit-window harness into each new pex record: keep one live, CI-tested copy
+- **Issue #846** (closed): Remove the temporary report file from brown-out ledger collection
+
+### 2026-12-26
+
+- **PR #841**: docs(pex): sixth reltol=1e-4 submit window: 18 of 90 units ran; the tighter tolerance splits the 8 extracted legs measured (4 hold, 2 re-assert, 2 do not release) (#454)
+- **PR #843**: refactor(sim): judge each glitch rerun decision on one parsed report (#842)
+- **Issue #842** (closed): Use one parsed report per glitch rerun decision
+- **PR #839**: docs(pex): fifth reltol=1e-4 submit window: 4 of 90 units ran, all schematic; thirteen one-corner requests for the uic-failing corners (#454)
+- **PR #838**: refactor(sim): read each fleet report once for interruption and job attribution (#833)
+- **PR #837**: refactor(sim): index each variant's points once per glitch-solver disposition table (#836)
+- **PR #824**: glitch-top: tightened-tolerance re-run of the 53 unresolved points (#811)
+- **PR #825**: docs(pex): fourth reltol=1e-4 submit window: sf/3.630V/125C extracted recovers, two always-failing corners do not (#454)
+- **PR #835**: chore(loom): resync installed Loom to v0.20.187
+- **PR #827**: sim(iq-top): physical-start pair over all 45 corners and the ramp-rate diagnostic (#619)
+- **PR #834**: sim(brownout-top,glitch-top): build the shared trace columns once
+- **PR #832**: refactor(yield): share the draw traversal between the POR yield builders
+- **PR #831**: refactor(sim): share one corner-diagnostic check across retry, replay and grading (#828)
+- **PR #830**: refactor(sim): take the stop-time bracket from the crop in one lookup (#829)
+- **PR #822**: sim(iq-top): keep every cited node and exit sample in the stored traces (#821)
+- **PR #818**: sim(iq-top): run the E12c physical-start diagnostic on the fleet; 12 of 18 corners recover
+- **PR #820**: docs(pex): third reltol=1e-4 submit window: 7 of 90 units ran, sf/3.630V/-40C extracted recovers (#454)
+- **PR #819**: chore(loom): resync installed Loom to v0.20.186
+- **Issue #833** (closed): Read each fleet report once for interruption and job attribution
+- **Issue #836** (closed): Index glitch solver results once per variant when building the disposition table
+- **Issue #811** (closed): Re-run the 53 unresolved glitch-top points at tighter solver tolerance
+- **Issue #619** (closed): iq-total: land all 45 corners on the physical branch in one campaign on the current as-drawn DUT (reopens DR-006 TBD-6)
+- **Issue #826** (closed): Share the common brown-out and glitch trace columns
+- **Issue #823** (closed): Share draw parsing between the POR yield sample builders
+- **Issue #828** (closed): Share the fleet corner-diagnostic check across retry, replay and grading
+- **Issue #829** (closed): Use one stop-time bracket in the supply-ramp release-delay diagnosis
+- **Issue #821** (closed): iq-top: committed traces drop nodes and onset samples that the records cite
+
+### 2026-12-25
+
+- **PR #817**: chore(loom): resync installed Loom to v0.20.184
+- **PR #816**: sim(temp-core-startup-solver): remove the finished ruling-disposition writer
+- **PR #815**: refactor(sim): refuse an older iq-top record combined with its own run, instead of matching refusals by wording
+- **Issue #770** (closed): Remove the finished ruling-disposition writer in temp-core-startup-solver, and keep the test that checks its two records
+- **Issue #771** (closed): iq-top assemble: refuse an older record combined with its own run, instead of matching their refusals by wording
+- **PR #813**: sim(supply-ramp): declare the endpoint retry and discharged-start matrix (#810)
+- **Issue #810** (closed): Resolve the four cold-start endpoints of temp_por_top that DR-013 leaves open
+- **Issue #766** (closed): [title redacted]
+
+### 2026-12-24
+
+- **PR #809**: sim(thresholds): build the MC record's fleet PDK list with mc_runner_pdks
+- **PR #806**: docs(pex): record the second reltol=1e-4 submit window, refused by the batch fleet's admission ledger
+- **PR #805**: chore(loom): resync installed Loom to v0.20.176
+- **PR #804**: feat(pex): add reltol=1e-4 ramp grid inputs, pre-flight, fleet record
+- **Issue #808** (closed): por-comparator-thresholds: build the MC record's fleet PDK list with mc_runner_pdks, which only its test calls today
+- **Issue #634** (closed): Route the iq-total physical-start run to a broker-enabled batch submit worker
+
+### 2026-12-23
+
+- **PR #798**: feat(pex): record the discharged-node (uic) block ramp grid
+- **PR #799**: docs: correct 32-pair agreement claim in characterization report
+- **Issue #793** (closed): docs: characterization report 3.1.1.2 overstates campaign/control digit agreement by one pair
+- **Issue #800** (closed): docs: 3.1.1.2's 1.8e-07 relative figure is the JSON-precision difference, not that of the two values quoted beside it
+- **PR #796**: feat(sim): row-tagged DR-003 endpoint envelope on the assembled block
+- **PR #795**: feat(sim): klt-graded cold-start row check for the POR signal path
+- **Issue #612** (closed): Extend the operating-temperature and supply row checks beyond bias_core: row-tagged benches for temp_core, por_comparator and temp_por_top at the range endpoints
+- **Issue #616** (closed): Verify as-drawn temp_por_top startup and RESETn release at the DR-003 endpoints
+- **Issue #614** (closed): Check the DR-003 range endpoints through the real-bias POR comparator and output chain
+- **PR #763**: Bump Repo Skills 0.29.20 -> 0.29.29
+- **PR #791**: test(ci): re-derive the fixed-seed PEX record in self-checks
+- **PR #790**: feat(sim): declare and run the sensor's DR-003 endpoint row check
+- **Issue #789** (closed): ci: run the fixed-seed PEX record's compare_seed.py checks in self-checks.yml
+- **Issue #615** (closed): Verify sensor startup at the DR-003 endpoints for both EN orderings
+- **PR #786**: feat(pex): record the fixed-seed block PEX ramp grid
+- **Issue #618** (closed): Rule on the por-iq quoting condition and the temp-iq definition, then measure por-iq in that state (reopens DR-006 TBD-4/TBD-5)
+- **Issue #605** (closed): Declare the ratified operating-temperature and supply rows in a klt sim request with limits + spec_row so items 5 and 8 can cite an envelope
+- **PR #783**: feat(pex): record the block PEX grid on the hvi-marked top
+- **PR #784**: docs(sim): dispose the brown-out PASS to FAIL point with fleet runs
+- **PR #782**: docs: record old-pin item 5 envelope citations as an exception
+- **PR #781**: docs(sim): repair record link and add three experiment-table rows
+- **PR #777**: feat: draw the 5 V hvi marker across the layout and recompose the top
+- **PR #775**: fix(sim): keep klt stderr as written when a submit is interrupted
+- **PR #776**: docs(characterization): cite current-pin records and label old-pin history
+- **Issue #779** (closed): brownout-top: disposition the one PASS to FAIL point in the f6eeac7 re-qualification (fs/-40C/2.97V, 100 kV/s recovery)
+- **Issue #780** (closed): signoff: nine cited item 5 envelopes are on the old PDK pin; decide how to cite store-only successors
+- **Issue #778** (closed): docs(sim): fix broken record path and add missing experiment-table rows
+- **Issue #467** (closed): Re-render the 5 V layout cells with their hvi marker at the current klt pin, then recompose bias_core and temp_por_top
+- **Issue #189** (closed): Re-qualify cited sky130 evidence under open_pdks f6eeac7 (split from #188)
+- **Issue #773** (closed): sim: keep klt's stderr as it is written, so an interrupted submit still names its fleet job
+- **Issue #683** (closed): Reconcile characterization and signoff citations after PDK re-qualification
+- **PR #772**: feat(sim): complete the brown-out re-qualification on the new PDK pin
+- **PR #769**: refactor: stage IQ klt reports and refusals through one function
+- **PR #691**: feat(sim): re-qualify brownout record on frozen decks, point by point
+- **Issue #680** (closed): Re-qualify brownout campaign under open_pdks f6eeac7
+- **Issue #733** (closed): Consolidate IQ campaign and sensitivity refusal-artifact staging
+- **Issue #679** (closed): Re-qualify whole-block IQ and solver sensitivity under open_pdks f6eeac7
+
+### 2026-12-22
+
+- **PR #764**: chore(loom): resync installed Loom to v0.20.165
+- **PR #761**: chore(loom): resync installed Loom to v0.20.164
+- **PR #760**: chore: run self-check test files by discovery, not one step each
+- **PR #758**: fix(sim): bind every mc run to its plan, refuse an unbound retry
+- **Issue #759** (closed): Run test files by discovery in self-checks.yml instead of one hand-written step each (3 test files currently unrun)
+- **Issue #756** (closed): Retry of an mc run with no bound run.json falls back to manifest defaults
+- **PR #667**: sim(brownout-top): record the reltol2e-4-klu tightened companion re-run (108 fleet jobs, 945 points)
+- **PR #755**: feat: re-measure POR rising-threshold yield at N=1000 with a control
+- **Issue #153** (closed): brownout-top: re-grade NONPHYSICAL brown-out points with a tightened-solver fleet re-run
+- **Issue #749** (closed): Measure per-corner POR rising-threshold yield with sufficient draws and a seeded negative control
+
 ### 2026-12-21
 
+- **PR #754**: feat(pex): add RESETn release-stability rows to the block ramp harness
+- **PR #751**: refactor(sim): centralize the frozen request digest in the re-assertion diagnosis runner
+- **Issue #748** (closed): Detect RESETn re-assertion after the first crossing in block PEX ramp measurements
+- **Issue #747** (closed): Centralize the frozen request digest in the supply-ramp re-assertion runner
+- **PR #750**: docs: refresh the roadmap to 2026-12-21
+- **PR #745**: test(sim): pin the supply-ramp re-qualification evidence chain
+- **Issue #688** (closed): temp-core-startup-solver: record the accepted EN-delayed trtol7 evidence gap in both chains
+- **Issue #677** (closed): Re-qualify supply-ramp campaigns under open_pdks f6eeac7
 - **PR #743**: feat(sim): grade the two oversized-waveform re-assertion diagnosis cases and reuse the eleven published grades
 - **PR #722**: feat(sim): diagnose the supply-ramp release-delay excursion across PDK pins and ngspice majors
 - **PR #744**: docs(sim): append the ruling's disposition to both solver chains
@@ -488,40 +624,3 @@ Chronological record of recently merged pull requests and closed issues. This fi
 - **Issue #259** (closed): T1 status: correct README and signoff-report claim that items 3, 4 and 11 are met — they grade the bias_core sub-block; block-level temp_por_top LVS is partial and ERC has 2 findings
 - **PR #258**: refactor: hoist selftest record scaffolding and wave fixture writer into sim_common
 - **Issue #254** (closed): Consolidate duplicated selftest record scaffolding and fixture writer into sim_common
-
-### 2026-10-27
-
-- **PR #256**: fix: make package.json check scripts run self-checks.yml steps instead of exiting 0
-- **Issue #255** (closed): Hermit: package.json check scripts always exit 0; run the real self-checks or fail loudly
-- **PR #253**: chore(klt): bump klayout-tools pin to 0.8.0 and re-render signoff evidence
-- **Issue #252** (closed): Bump klayout-tools pin 758c6e224053 → 0.8.0
-- **PR #251**: refactor: hoist probe, append-only guard and spiceinit loader into sim_common
-- **Issue #247** (closed): Consolidate duplicated probe, append-only guard, and spiceinit loader into sim_common
-- **Issue #203** (closed): Consolidate duplicated .end-stripping idiom into sim_common (10 copies)
-- **PR #248**: fix: regenerate layout streams under the pinned klt and re-sync bias_core ports
-- **Issue #243** (closed): Re-generate leaf layout streams under the pinned klt: committed leaf GDS now show 351 poly.endcap.diff.1 DRC violations
-- **PR #246**: refactor: build campaign fleet requests through sim_common.base_request
-- **Issue #245** (closed): Consolidate duplicated fleet-request scaffolding (batch block, MODEL_LIB) in campaign build_request into sim_common
-- **PR #244**: feat: assemble temp_por_top GDS from the leaf streams and cite it for T1 item 2
-- **Issue #240** (closed): T1 item 2 (layout): assemble the temp_por_top GDS from the committed leaf cells and cite it as block-level layout evidence
-
-### 2026-10-23
-
-- **PR #236**: refactor: netlist sim testbenches via klt netlist, remove raw xschem path
-- **Issue #235** (closed): Remove raw-xschem netlist_with_xschem from sim harness: use netlist_with_klt everywhere
-- **PR #237**: refactor(sim): share record-assembly helpers between brownout and glitch drivers
-- **Issue #228** (closed): Consolidate duplicated record-assembly block in brownout/glitch campaign drivers into sim_common
-
-- **PR #231**: sim(glitch-top): fleet subset run record with stored-evidence manifest
-- **PR #233**: fix(sim): glitch record skips evidence store for empty classes
-- **Issue #230** (closed): glitch-top record fails on a single-class subset run: empty stage refused for the all-NOT_COVERED class
-- **PR #227**: refactor: hoist DUT .end-strip and ng_nomodcheck control into sim_common
-- **Issue #225** (closed): Dedupe campaign-runner netlist boilerplate (.end strip, ng_nomodcheck banner) into sim_common
-- **PR #226**: feat(sim): store campaign driver evidence in the artifact store
-- **Issue #218** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-- **PR #224**: feat(signoff): attest design sources and cite the item-1 envelope
-- **Issue #220** (closed): T1 item 1: run the design-source attestation through klt netlist (#193) and commit the passing envelope
-- **PR #222**: feat(sim): add --backend batch to corner-run for fleet-routed PVT grids
-- **Issue #219** (closed): corner-run.py: add a klt sim --backend batch path so the six local-grid experiments can be re-run on the fleet
-- **PR #221**: feat(sim): route new corner-run evidence through the fleet artifact store
-

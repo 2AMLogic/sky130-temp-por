@@ -413,15 +413,30 @@ def analyze(w, vf: float, st: dict, t_obs: float) -> dict:
 # event-preserving trace compression (what gets committed)
 # --------------------------------------------------------------------------
 
-STORE_COLS = ("time", "v(vdd)", "v(resetn)", "v(xdut.por_raw)", "v(xdut.ibias)", "ibias_delivered_a")
 KEEP_DV, KEEP_DT, KEEP_DI_FRAC = 2e-3, 1e-3, 0.02
+
+
+def current_trigger(col) -> float:
+    """KEEP_DI_FRAC of a current column's peak absolute value; 1e-12 A when the column carries no current, so a zero column keeps no row."""
+    return KEEP_DI_FRAC * max(abs(x) for x in col) or 1e-12
+
+
+def trace_setup(w: dict, extra: list[tuple[list[float], float | None]] = ()) -> tuple[list[list[float]], list[float | None]]:
+    """The six columns both stored trace kinds start with, each with the trigger that keeps a row when that column moved by
+    it: time (never), VDD, RESETn, POR_RAW, the IBIAS node, the delivered bias.  ``extra`` appends further (column,
+    trigger) pairs behind them (the glitch checker's injection columns; issue #826); a ``None`` trigger never keeps a row."""
+    cols = [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[I_DELIVERED])]
+    th = [None, KEEP_DV, KEEP_DV, KEEP_DV, KEEP_DV, current_trigger(cols[5])]
+    for col, trig in extra:
+        cols.append(list(col))
+        th.append(trig)
+    return cols, th
 
 
 def compress(w: dict) -> list[list[float]]:
     """Change-triggered decimation: keep a row when any voltage moved >= 2 mV, the delivered bias moved >= 2 % of its max, or 1 ms elapsed."""
-    cols = [w["time"], w["v(vdd)"], w["v(resetn)"], w["v(xdut.por_raw)"], w["v(xdut.ibias)"], list(w[I_DELIVERED])]
-    di = KEEP_DI_FRAC * max(abs(x) for x in cols[5]) or 1e-12
-    return decimate(cols, KEEP_DT, [None, KEEP_DV, KEEP_DV, KEEP_DV, KEEP_DV, di])
+    cols, th = trace_setup(w)
+    return decimate(cols, KEEP_DT, th)
 
 
 def transitions_from_stored(rows, vf: float, t0: float) -> dict:
