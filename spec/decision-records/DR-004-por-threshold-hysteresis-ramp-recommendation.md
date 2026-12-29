@@ -91,12 +91,14 @@ in its ll/hh set). Also +914 mV below the 3.63 V rail's top end.
 
 **2b. Numeric ratifiable bounds stay `[TBD-2]`.** Recommend that no bound
 tighter than "VPOR↑,max < 2.97 V by a Monte Carlo-backed margin" be
-ratified yet. Missing evidence, specifically:
+ratified yet. Evidence listed as missing on 2026-10-09, with what has arrived
+since noted on the item:
 
 1. Mismatch Monte Carlo of `por_comparator` (comparator offset and divider
    ratio; the #102 README calls these "the likely dominant spread for a
    ratio-set threshold"). A bound without it would be a corner bound dressed as
-   a statistical one.
+   a statistical one. **Since run** ("Evidence since 2026-10-09" item 2); what
+   remains open is the release yield to require at 2.97 V.
 2. Variant disagreement: in the 2026-10-09 records, real `bias_core` moves VPOR↑ by -6…+20 mV and VPOR↓
    by -13…+12 mV against ideal-bias and reverses the temperature trend
    (#102 README "Reading of the numbers"). The two variants differ in their
@@ -105,7 +107,8 @@ ratified yet. Missing evidence, specifically:
 3. Combined MOS x resistor-skew corners (e.g. ss MOS with hh resistors) are not
    run; ll/hh were run only with tt MOS.
 4. Post-layout parasitics (no layout exists), and sweep rates other than
-   100/50 V/s.
+   100/50 V/s. **Partly filled since:** comparator post-layout runs exist for
+   the older `bias_core` ("Evidence since 2026-10-09" item 1).
 5. The as-drawn assembled-block threshold/behavior (see row 8): #102 measured
    `por_comparator` in isolation, not inside `temp_por_top`.
 
@@ -142,9 +145,9 @@ operators treat these as the sky130-derived basis for any floor. This record
 does **not** recommend carrying the README's former "≥100 mV" as a sky130
 number: it is a gf180 figure (DR-003 row 5). Whatever floor is ratified
 must be chosen against the corner-minimum above and the Monte Carlo result
-below, not against 100 mV. Numeric floor stays `[TBD-3]` pending the same
-Monte Carlo (item 1 in row 2b); the corner minimum is a ceiling on how high
-a floor could be set, not a margin-bearing floor.
+below, not against 100 mV. That Monte Carlo has been run; the numeric floor
+stays `[TBD-3]` because the choice of floor is still open. The corner minimum
+is a ceiling on how high a floor could be set, not a margin-bearing floor.
 
 **3b. Ceiling stays `[TBD-3]`.** Missing evidence: `por-digital-min-vdd`
 (the downstream digital domain's minimum operating voltage, integrator-supplied,
@@ -189,7 +192,7 @@ rate; brown-out/dip behavior (porting-plan §3.4); rates outside 500 V/s to
   mismatch, and ideal vs real bias disagree. Recorded as the provisional 2a
   envelope instead.
 - **Use the diag-mn1-l20 ramp record as ramp evidence** — rejected: it is a
-  different circuit and mostly fails on physicality.
+  different circuit, and 151 of its 360 points fail physicality.
 - **Carry gf180 thresholds or its 100/150/250 mV hysteresis structure
   numerically** — rejected (CLAUDE.md).
 - **Say nothing until Monte Carlo and the ramp grid exist** — rejected: the
@@ -211,7 +214,8 @@ marked "provisional, corner-only"; the numeric bounds and the ceiling stay
   compare against, but still no ratified bound; they must report against the
   envelope as "provisional".
 - The +253.8 mV margin is a corner number only; it must not be quoted as the
-  design margin until Monte Carlo exists.
+  design margin: mismatch Monte Carlo puts 265 of 15,000 nominal draws of
+  VPOR↑ above 2.97 V ("Evidence since 2026-10-09" item 2).
 - Hysteresis corner values on sky130 at the primary 100 V/s rate, schematic
   and post-layout, all variants, run ~138-158 mV. The 50 V/s guard reaches
   down to 136.01 mV (§3a). Neither range includes mismatch, and the room a
@@ -219,11 +223,14 @@ marked "provisional, corner-only"; the numeric bounds and the ceiling stay
   nominal draws, §3a). Same-draw Monte Carlo now gives
   that distribution for the nominal real-bias-core comparator (tt, 27 C:
   155.3 mV mean, 6.2 mV sample sigma; corner means 145.7-156.2 mV, sigmas
-  5.6-6.4 mV; record `20261221-225231-999676dc-real-bias-core-mismatch-mc`).
+  5.6-6.4 mV; each sigma from 1,000 draws, statistical resolution 2.2%;
+  record `20261221-225231-999676dc-real-bias-core-mismatch-mc`).
   The choice of floor remains open.
-- Three evidence gaps are named as follow-on work: `por_comparator` mismatch
-  Monte Carlo; `por-digital-min-vdd` plus a ceiling; the as-drawn
-  `temp_por_top` ramp grid (blocked by fleet capacity and #86).
+- Still open: the hysteresis floor; the release yield to require at 2.97 V;
+  `por-digital-min-vdd` and the ceiling built on it; and a `temp_por_top` ramp
+  rate grid of the current circuit, with the #86 startup artifacts resolved.
+  `por_comparator` mismatch Monte Carlo, named as a gap on 2026-10-09, has
+  been run.
 - If the as-drawn ramp grid later contradicts the #102 isolated-comparator
   edges, a new record supersedes this one; it is not silently reinterpreted.
 
@@ -243,6 +250,10 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    −3.5…+1.4 mV), mostly at or below the 2 mV sample step. These runs, and the
    2026-10-09 schematic records they are compared with, use the older
    `bias_core`; the current circuit has no comparator post-layout run. The
+   15-corner extracted runs are extracted parasitics with the 18 MOS models
+   remapped from `01v8` to the schematic's `g5v0d10v5`, because that layout
+   carried no `hvi` marker. The later run on the marked layout, with no
+   remapping (same PEX README), covers tt / 27 °C only. The
    extrema do move: at sf, −40 °C the extracted real-bias edges are
    2.6890 / 2.5340 V, below the schematic minima, and at sf, 125 °C extracted
    hysteresis is 144.5 mV (real-bias; 144.3 mV in the
@@ -255,7 +266,8 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    item 1. 15,000 nominal local-mismatch draws of the real-bias-core
    comparator, 1,000 at each of the 15 corners, unguarded 100 V/s.
    **265 of the 15,000 draws (10–24 per corner) have VPOR↑ above 2.97 V**;
-   per-corner σ is 0.118–0.125 V; the worst corner is `ss`/125 °C at
+   per-corner σ of VPOR↑ is 0.118–0.125 V (statistical resolution 2.2% at
+   1,000 draws per corner); the worst corner is `ss`/125 °C at
    empirical yield 0.976, and its sample size is `insufficient`. All 15
    negative controls were detected. So the **+253.8 mV in §2a is a
    corner-to-corner figure with no mismatch in it and is not the design
