@@ -87,7 +87,8 @@ DR007_SENSITIVITY = 26.0  # DR-007: dPTAT/dVos = (R2+R2TRIM)/R1 V/V for this cel
 #     ratio = sd(paired) / (sqrt(va + vb) / 2)
 # is ~1 for independent phases and falls toward 0 as the phases carry the same draw and cancel.  (Dividing by
 # one phase's sd alone, as before, reads 0.559 for uncorrelated A = +-2 / B = +-1.)  The limit 0.707 is
-# ratio^2 = 0.5, more than 3 sampling sigma below the independent value at n = 100.
+# ratio^2 = 0.5.  It grades cancellation strength only: a shared, unreversed term raises the ratio under exact
+# pairing, so draw identity comes from pair_identity_problems(), never from this number.
 PAIRING_FACTOR_LIMIT = 0.707
 
 
@@ -300,6 +301,14 @@ def cmd_run(args):
         except (OSError, json.JSONDecodeError):
             return False
 
+    def outstanding(d, name):
+        """A retained poll-timeout report names a job the fleet may still be running: attach to it by id, and
+        while it has no terminal answer keep it outstanding -- never launch a second job beside it."""
+        state = sim_common.reattach_polled(d) if d.is_dir() else None
+        if state in (None, "answered"):
+            return None
+        return {"unit": name, "outstanding": state}
+
     results = []
 
     def one_dc(unit):
@@ -308,6 +317,9 @@ def cmd_run(args):
         seed = args.seed + (m.PROCS.index(proc) if proc else 0)
         req = m.build_request(term, "batch", args.n, seed, ([proc], m.SUPPLIES) if proc else None,
                               capacity_wait_s=args.wait_for_capacity)
+        held = outstanding(d, f"dc/{phase}/{term}" + (f"/{proc}" if proc else ""))
+        if held:
+            return held
         if usable(d / "report.json"):
             why = stale_reason(d, req, m.build_netlist(term, VARIANT, phase=phase))
             if why:
@@ -325,6 +337,9 @@ def cmd_run(args):
         d = tran_dir(run_dir, proc, supply, temp, term)
         n = 1 if term == "nominal" else args.n_tran
         req = build_tran_request(term, proc, supply, temp, n, args.seed, args.wait_for_capacity)
+        held = outstanding(d, f"tran/{tran_tag(proc, supply, temp)}/{term}")
+        if held:
+            return held
         if usable(d / "report.json"):
             why = stale_reason(d, req, m.build_netlist(term, VARIANT, tran=m.CHOP_TRAN_DEFAULT))
             if why:
@@ -627,10 +642,11 @@ def render_md(rec):
                 L.append(f"| {r['corner']} | {r['T']} | {r['n']} | {f3(r['sd_a'])} | {f3(r['sd_b'])} | {f3(r['paired_sd'])} | {f3(r['ratio'])} |")
         L += ["", f"Worst ratio {f3(ce['worst_ratio'])}. No pass or fail is drawn from this legacy number: it can read below "
                   f"{PAIRING_FACTOR_LIMIT:.3f} for uncorrelated phases, so it says nothing about whether the phases carry the same draw.", ""] if legacy else [
-              "", f"Worst ratio **{f3(ce['worst_ratio'])}** (limit {PAIRING_FACTOR_LIMIT:.3f}): "
-              + ("clearly below the independent-draw value, so the phases carry the same draw and the first-order offset cancels."
-                 if ce["worst_ratio"] is not None and ce["worst_ratio"] < PAIRING_FACTOR_LIMIT
-                 else "NOT below the independent-draw value -- the cancellation is NOT supported by this run; treat the headline as pairing-limited."), ""]
+              "", f"Worst measured ratio **{f3(ce['worst_ratio'])}**; cancellation-strength threshold {PAIRING_FACTOR_LIMIT:.3f}: "
+              + ("at or above" if ce["worst_ratio"] >= PAIRING_FACTOR_LIMIT else "below")
+              + " the threshold (independent phases read ~1). This describes how much of the offset cancels, not whether the phases "
+                "carry the same draw: a term shared by both phases that the chopper does not reverse raises it under exact pairing. "
+                "Draw identity is the structural request/deck check's verdict, reported separately.", ""]
     else:
         L += ["NOT AVAILABLE (no corner with at least two valid pairs).", ""]
     # per corner
@@ -666,16 +682,20 @@ def render_md(rec):
                      f"{f3(r['nom_ptat_pp_mV'])} / {f3(r['ptat_pp_stats']['max_abs'])} | {f3(r['nom_ctat_pp_mV'])} / {f3(r['ctat_pp_stats']['max_abs'])} |")
         L += [""]
         cmpn = rec["comparison"]
+        missing_sd = corners_without_sd(rec["per_corner"])
         if cmpn.get("static_worst_point"):
-            L += [f"Static worst point: **{cmpn['static_worst_point']}**. "
+            L += [f"Observed static worst point: **{cmpn['static_worst_point']}**. "
                   + ("The clocked run covers it (a finite graded clocked sd exists there)." if cmpn.get("transient_covers_static_worst")
                      else "**The clocked run does NOT cover it** (no point with a usable nominal reference and at least two valid mismatch samples there): the clocked residual is not measured at the observed worst point and the larger-of comparison below is incomplete."), ""]
         worst_dc, worst_tran = rec["comparison"]["worst_static_sd_mV"], rec["comparison"]["worst_transient_sd_mV"]
-        complete = cmpn.get("comparison_complete", bool(cmpn.get("transient_covers_static_worst")) and worst_dc is not None and worst_tran is not None)
+        complete = not missing_sd and cmpn.get("comparison_complete", bool(cmpn.get("transient_covers_static_worst")) and worst_dc is not None and worst_tran is not None)
         if complete:
             bigger = "transient" if worst_tran > worst_dc else "static two-phase DC"
             L += [f"Same statistic and units on both legs (input-referred sample sd vs the no-mismatch reference at the same PVT): "
                   f"static {f3(worst_dc)} mV, transient {f3(worst_tran)} mV -> the reported residual is the larger, the **{bigger}** figure.", ""]
+        elif missing_sd:
+            L += [f"**Larger-of comparison INCOMPLETE**: observed static maximum {f3(worst_dc)} mV, transient {f3(worst_tran)} mV; no static sd at "
+                  f"{', '.join(missing_sd)}, so the grid-wide worst point is open and no winner is selected.", ""]
         else:
             L += [f"**Larger-of comparison INCOMPLETE**: static {f3(worst_dc)} mV, transient {f3(worst_tran)} mV; a required clocked point "
                   "(the static worst point, tt / 3.30 V / 27 C) lacks a finite graded sd, so no winner is selected and the clocked residual is not claimed.", ""]
@@ -689,10 +709,10 @@ def render_md(rec):
           f"- **Sensitivity G**: referred through DR-007's dPTAT/dVos = {DR007_SENSITIVITY:g} V/V ((R2+R2TRIM)/R1), not re-extracted from this deck; the chopper adds no device in the R1/R2 path, but any error in that figure scales every input-referred number here linearly.",
           "- **Same-draw pairing**: the two-phase cancellation assumes klt's per-sample draw is a function of (seed, corner index, sample index) and the deck's device list, not of the deck's control-source literals. "
           + ("This legacy record has no usable empirical cross-check, and was graded without the request/deck identity check." if legacy else
-             "Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the measured cancellation ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) is the empirical cross-check."),
+             "Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) measures cancellation strength, not draw identity."),
           "- **Switch model**: pass gates are sky130 g5v0d10v5 L=0.5 W=2 nfet+pfet halves; the pfet half is near threshold at the 0.6-0.9 V signal swing (control hi 2.5 V, lo 0 V). Charge injection and clock feedthrough are only as good as the compact model's transient behaviour of those devices; no layout parasitics, no clock wiring capacitance, and the clock is an ideal source, not a real clock generator.",
           "- **Auto-zero alternative not built**: DR-007 allows chop OR auto-zero; only the chopper is measured here.",
-          f"- **Clocked coverage**: {len(tr)} corner point(s) at N = {rec['n_tran']}; the static figure covers the full 15-corner grid. The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape); its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
+          f"- **Clocked coverage**: {len(tr)} corner point(s) at N = {rec['n_tran']}; the static figure covers {15 - len(corners_without_sd(rec['per_corner']))} of the 15 grid corners. The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape); its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
           f"- **Statistical resolution**: N = {N} pairs per corner (95 % chi-square interval for sigma: {_fmt_sigma_interval(N)} the sample sd at N = {N}); N = {rec['n_tran']} transient samples per point.",
           "- **Everything the #105 campaign does not measure** (global process MC, systematic/gradient mismatch, trim ladder, readout chain) is unmeasured here too; the ripple reported must be filtered by whatever reads PTAT/CTAT downstream (not this experiment's business).",
           "- **klt capability gaps**: none hit -- the two-phase solve is two ordinary `klt sim` requests differing only in netlist literals, and the clocked check is a `tran` analysis with a PULSE-driven deck and a `monte_carlo` block (the same shape `sim/por-comparator-thresholds/` already submits); no gap to file at 2AMLogic/klayout-tools for this experiment.", ""]
@@ -737,6 +757,13 @@ def missing_units(ents, tran_raw):
             if d[term].get("report") is None:
                 out.append(f"tran/{tran_tag(*pt)}/{term}")
     return out
+
+
+def corners_without_sd(per_corner):
+    """Grid corners with no finite static sd (no usable nominal or fewer than two valid pairs).  `per_corner` is keyed
+    by (process, supply) while grading and by "tt_3.30V" in a record."""
+    have = {k if isinstance(k, str) else f"{k[0]}_{k[1]:.2f}V" for k, r in per_corner.items() if _fin(r.get("worst_sd"))}
+    return sorted(f"{p}_{sv:.2f}V" for p in m.PROCS for sv in m.SUPPLIES if f"{p}_{sv:.2f}V" not in have)
 
 
 def grade_static(amp_ents, nom_ents):
@@ -801,17 +828,19 @@ def grade_static(amp_ents, nom_ents):
     nominal_bad = sorted({f"{k[0]}_{k[1]:.2f}V" for k, r in per_corner.items() if r["nominal_invalid"]})
     present = {k for k, r in per_corner.items() if r["n_pairs"]}
     missing = sorted(f"{p}_{sv:.2f}V" for p in m.PROCS for sv in m.SUPPLIES if (p, sv) not in present)
-    return {"pairing": pairing, "resid": resid, "per_corner": per_corner, "cancellation": cancellation,
+    return {"pairing": pairing, "resid": resid, "per_corner": per_corner,
+            "corners_without_sd": corners_without_sd(per_corner), "cancellation": cancellation,
             "headline": headline, "nominal_bad": nominal_bad, "corners_without_pairs": missing}
 
 
-def compare_static_transient(headline, tran):
+def compare_static_transient(headline, tran, static_missing):
     """Static-vs-clocked comparison at the two points #461 requires: the observed worst static point and tt / 3.30 V / 27 C.
 
     A point is COVERED only when its graded clocked residual sd is finite (nominal reference usable AND at least two
     valid mismatch samples); a report that merely exists, or one valid sample, does not cover it.  The comparison is
-    `complete` only when both required clocked points are covered and the static worst sd is finite; the larger-of
-    winner is selected only then."""
+    `complete` only when every grid corner has a finite static sd (`static_missing` empty: otherwise the observed
+    worst point need not be the grid's), both required clocked points are covered and the static worst sd is finite;
+    the larger-of winner is selected only then."""
     sp = None
     if headline:
         wc = headline["worst_sd"]
@@ -830,11 +859,12 @@ def compare_static_transient(headline, tran):
     tt_sd_tran = sd_at(tt_key) if tt_key is not None else None
     covered = worst_sd_tran is not None
     worst_dc = headline["worst_sd"]["value"] if headline else None
-    complete = bool(sp) and covered and tt_sd_tran is not None and _fin(worst_dc)
+    complete = bool(sp) and not static_missing and covered and tt_sd_tran is not None and _fin(worst_dc)
     return {"static_worst_point": f"{sp['corner'].replace('_', ' / ').replace('V', ' V')} / {sp['T']} C" if sp else None,
             "transient_covers_static_worst": covered,
             "transient_covers_tt_nominal": tt_sd_tran is not None,
             "comparison_complete": complete,
+            "static_missing_corners": list(static_missing),
             "worst_static_sd_mV": worst_dc,
             "worst_transient_sd_mV": max((r["resid_stats"]["sd"] for r in tran.values() if _fin(r["resid_stats"]["sd"])), default=None),
             "static_worst_point_transient_sd_mV": worst_sd_tran, "tt_transient_sd_mV": tt_sd_tran}
@@ -908,7 +938,7 @@ def cmd_record(args):
     if headline:
         wc = headline["worst_sd"]
         sp = {"corner": wc["corner"], "T": wc["T"]}
-    comparison = compare_static_transient(headline, tran)
+    comparison = compare_static_transient(headline, tran, g["corners_without_sd"])
     rec = {"record_id": rid, "experiment": SLUG, "issue": 461, "variant": VARIANT,
            "links": {"record": f"sim/{SLUG}/records/{rid}.md", "json": f"sim/{SLUG}/records/{rid}.json",
                      "driver": f"sim/{SLUG}/run_chop_offset.py", "deck_builder": "sim/temp-core-accuracy-mc/run_accuracy_mc.py",

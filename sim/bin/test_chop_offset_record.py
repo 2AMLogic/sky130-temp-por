@@ -16,11 +16,13 @@ Run: python3 -I sim/bin/test_chop_offset_record.py
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -301,12 +303,18 @@ class ClockedCoverage(unittest.TestCase):
     """Review item 2: coverage and the larger-of winner come from a finite graded clocked sd, never from a report existing."""
 
     def _head(self):
-        amp, nom = ents_for(("fs", 2.97), [1, -1, 2, -2], [-1, 1, -2, 2])
-        return rco.grade_static(amp, nom)["headline"]
+        return self._grade()["headline"]
+
+    def _grade(self, corners=None):
+        """fs / 2.97 V is the worst corner; the others default to the rest of the 15-corner grid."""
+        corners = corners if corners is not None else [(p, v) for p in m.PROCS for v in m.SUPPLIES]
+        return rco.grade_static(*merge(*(
+            ents_for(c, *(([1, -1, 2, -2], [1, -1, 2, -2]) if c == ("fs", 2.97) else ([0.1, -0.1], [-0.1, 0.1])))
+            for c in corners)))
 
     def _cmp(self, fs_samples, tt_samples=(1e-3, -1e-3, 2e-3)):
         raw = {("tt", 3.3, 27.0): tran_raw_pt(True, list(tt_samples)), ("fs", 2.97, -40.0): tran_raw_pt(True, fs_samples)}
-        return rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))
+        return rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw), [])
 
     def test_one_valid_sample_at_worst_point_is_not_coverage(self):
         c = self._cmp([1e-3, None, None])
@@ -321,13 +329,27 @@ class ClockedCoverage(unittest.TestCase):
 
     def test_missing_tt_point_keeps_comparison_incomplete(self):
         raw = {("fs", 2.97, -40.0): tran_raw_pt(True, [1e-3, -1e-3, 2e-3])}
-        c = rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))
+        c = rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw), [])
         self.assertTrue(c["transient_covers_static_worst"])
         self.assertFalse(c["comparison_complete"])
 
+    def test_partial_static_grid_keeps_comparison_open(self):
+        g = self._grade([("fs", 2.97)])
+        self.assertEqual(len(g["corners_without_sd"]), 14)
+        raw = {("tt", 3.3, 27.0): tran_raw_pt(True, [1e-3, -1e-3]), ("fs", 2.97, -40.0): tran_raw_pt(True, [1e-3, -1e-3])}
+        tran = rco.tran_residual_mV(raw)
+        c = rco.compare_static_transient(g["headline"], tran, g["corners_without_sd"])
+        self.assertFalse(c["comparison_complete"])
+        rec = PartialCampaigns._rec(self, headline_static=g["headline"], per_corner={"fs_2.97V": PartialCampaigns._rec(self)["per_corner"]["fs_2.97V"]},
+                                    comparison=c, transient={f"{k[0]}_{k[1]:.2f}V_{k[2]:g}C": v for k, v in tran.items()})
+        md = rco.render_md(rec).replace("**", "")
+        self.assertIn("grid-wide worst point is open", md)
+        self.assertIn("covers 1 of the 15 grid corners", md)
+        self.assertNotIn("the reported residual is the larger", md)
+
     def test_no_nominal_reference_is_not_coverage(self):
         raw = {("fs", 2.97, -40.0): tran_raw_pt(False, [1e-3, -1e-3, 2e-3])}
-        self.assertFalse(rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw))["transient_covers_static_worst"])
+        self.assertFalse(rco.compare_static_transient(self._head(), rco.tran_residual_mV(raw), [])["transient_covers_static_worst"])
 
     def test_incomplete_comparison_renders_no_winner(self):
         c = self._cmp([1e-3, None, None])
@@ -447,7 +469,7 @@ class StrictJsonTwin(unittest.TestCase):
         tran = rco.tran_residual_mV(raw)
         amp, nom = ents_for(("fs", 2.97), [1, -1, 2], [-1, 1, -2])
         head = rco.grade_static(amp, nom)["headline"]
-        cmp_ = rco.compare_static_transient(head, tran)
+        cmp_ = rco.compare_static_transient(head, tran, [])
         rec = PartialCampaigns._rec(self, comparison=cmp_,
                                     transient={f"{k[0]}_{k[1]:.2f}V_{k[2]:g}C": v for k, v in tran.items()})
         return rec, tran
@@ -463,6 +485,40 @@ class StrictJsonTwin(unittest.TestCase):
         src = (REPO_ROOT / "sim/temp-core-chop-offset/run_chop_offset.py").read_text()
         self.assertNotIn("json.dumps(rec", src)
         self.assertIn("m.dump_twin(rec)", src)
+
+
+class ResumeOutstandingJobs(unittest.TestCase):
+    """A retained poll-timeout report names a job that may still run: resume attaches or waits, never resubmits."""
+
+    def _resume(self, state):
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(rco, "BUILD", Path(td)), \
+             mock.patch.object(rco.evidence_store, "preflight_or_exit"), \
+             mock.patch.object(rco.cr, "git_state", return_value={"sha": "abc", "dirty": False}), \
+             mock.patch.object(rco.sim_common, "klt_version", return_value="klt test"), \
+             mock.patch.object(rco.sim_common, "reattach_polled", return_value=state) as attach, \
+             mock.patch.object(rco.sim_common, "submit_prepared", return_value={"exit": 0, "status": "ok"}) as submit:
+            run = Path(td) / "r1"
+            for ph in rco.PHASES:
+                rco.dc_dir(run, ph, "nominal").mkdir(parents=True)
+            rco.tran_dir(run, "tt", 3.3, 27.0, "nominal").mkdir(parents=True)
+            args = argparse.Namespace(allow_dirty=False, run_id="r1", resume=True, stage="both", term=["nominal"], n=4,
+                                      seed=1, n_tran=2, wait_for_capacity=600, jobs=1, tran_pt=["tt,3.30,27"])
+            rco.cmd_run(args)
+            results = json.loads((run / "run.json").read_text())["submit_results"]
+        return attach, submit, results
+
+    def test_outstanding_job_is_not_resubmitted(self):
+        for state in ("outstanding", "no-job-id"):
+            attach, submit, results = self._resume(state)
+            self.assertEqual(attach.call_count, 3)  # both DC phases and the clocked unit
+            # only the clocked `amp` unit, which has no retained directory, is submitted
+            self.assertEqual(submit.call_count, 1)
+            self.assertEqual([r.get("outstanding") for r in results], [state, state, state, None])
+
+    def test_no_poll_timeout_submits(self):
+        _, submit, _ = self._resume(None)
+        self.assertEqual(submit.call_count, 4)
 
 
 class Defaults(unittest.TestCase):
