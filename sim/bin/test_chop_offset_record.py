@@ -191,7 +191,12 @@ class PartialCampaigns(unittest.TestCase):
 
     def test_legacy_twin_still_renders(self):
         legacy = {"rows": [{"corner": "tt_3.30V", "single_sd": 1.0, "paired_sd": 0.5, "ratio": 0.5}], "worst_ratio": 0.5}
-        self.assertIn("LEGACY", self.render(self._rec(cancellation=legacy)))
+        md = self.render(self._rec(cancellation=legacy))
+        self.assertIn("LEGACY", md)
+        # the legacy statistic passes no judgement on pairing, and claims nothing its CSV does not hold
+        for claim in ("so the phases carry", "independent-draw value", "empirical cross-check.", "both phases' raw readings"):
+            self.assertNotIn(claim, md)
+        self.assertIn("No pass or fail", md)
 
     def test_render_without_headline(self):
         md = self.render(self._rec(headline_static=None, cancellation={"rows": [], "worst_ratio": None}))

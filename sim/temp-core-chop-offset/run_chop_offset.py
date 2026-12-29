@@ -609,8 +609,8 @@ def render_md(rec):
     # cancellation evidence
     L += ["## Pairing evidence (the same-draw assumption, checked from the data itself)", ""]
     ce = rec["cancellation"]
+    legacy = any("sd_a" not in r for r in ce["rows"])  # a committed pre-review record: single-phase-A statistic
     if ce["rows"]:
-        legacy = any("sd_a" not in r for r in ce["rows"])  # a committed pre-review record: single-phase-A statistic
         if legacy:
             L += ["LEGACY statistic of the record this twin belongs to (superseded in method by later records): paired sd over the single-phase "
                   "sd, worst temperature per corner; it is NOT a same-ids, both-variance comparison.", "",
@@ -625,7 +625,9 @@ def render_md(rec):
                   "| corner | T (C) | n | sd A (mV) | sd B (mV) | paired sd (mV) | ratio |", "|---|---|---|---|---|---|---|"]
             for r in ce["rows"]:
                 L.append(f"| {r['corner']} | {r['T']} | {r['n']} | {f3(r['sd_a'])} | {f3(r['sd_b'])} | {f3(r['paired_sd'])} | {f3(r['ratio'])} |")
-        L += ["", f"Worst ratio **{f3(ce['worst_ratio'])}** (limit {PAIRING_FACTOR_LIMIT:.3f}): "
+        L += ["", f"Worst ratio {f3(ce['worst_ratio'])}. No pass or fail is drawn from this legacy number: it can read below "
+                  f"{PAIRING_FACTOR_LIMIT:.3f} for uncorrelated phases, so it says nothing about whether the phases carry the same draw.", ""] if legacy else [
+              "", f"Worst ratio **{f3(ce['worst_ratio'])}** (limit {PAIRING_FACTOR_LIMIT:.3f}): "
               + ("clearly below the independent-draw value, so the phases carry the same draw and the first-order offset cancels."
                  if ce["worst_ratio"] is not None and ce["worst_ratio"] < PAIRING_FACTOR_LIMIT
                  else "NOT below the independent-draw value -- the cancellation is NOT supported by this run; treat the headline as pairing-limited."), ""]
@@ -640,7 +642,9 @@ def render_md(rec):
                  f"{f3(row['worst_sd'])} ({row['worst_sd_T']} C) | {f3(row['worst_mean'])} ({row['worst_mean_T']} C) | {f3(row['worst_max'])} |")
     nb = rec["nominal_bad_corners"]
     L += ["", "Corners whose NOMINAL reference failed a guard in either phase (all their pairs excluded): " + (", ".join(nb) or "none") + ".", "",
-          "Per-temperature detail, every valid pair and both phases' raw readings (and the paired averages and residuals) are in the stored `samples-dc.csv`; the json twin carries the per-corner statistics.",
+          ("Per-temperature detail and every pair's validity, averaged readings and residual are in the stored `samples-dc.csv` (not each phase's raw readings)"
+           if legacy else "Per-temperature detail, every valid pair and both phases' raw readings (and the paired averages and residuals) are in the stored `samples-dc.csv`")
+          + "; the json twin carries the per-corner statistics.",
           "Corners with no valid pair (not graded): " + (", ".join(rec.get("corners_without_pairs") or []) or "none") + ".", ""]
     # controls
     L += ["## Controls", ""]
@@ -683,7 +687,9 @@ def render_md(rec):
     # limits
     L += ["## Not measured / limits of this record", "",
           f"- **Sensitivity G**: referred through DR-007's dPTAT/dVos = {DR007_SENSITIVITY:g} V/V ((R2+R2TRIM)/R1), not re-extracted from this deck; the chopper adds no device in the R1/R2 path, but any error in that figure scales every input-referred number here linearly.",
-          "- **Same-draw pairing**: the two-phase cancellation assumes klt's per-sample draw is a function of (seed, corner index, sample index) and the deck's device list, not of the deck's control-source literals. Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the measured cancellation ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) is the empirical cross-check.",
+          "- **Same-draw pairing**: the two-phase cancellation assumes klt's per-sample draw is a function of (seed, corner index, sample index) and the deck's device list, not of the deck's control-source literals. "
+          + ("This legacy record has no usable empirical cross-check, and was graded without the request/deck identity check." if legacy else
+             "Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the measured cancellation ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) is the empirical cross-check."),
           "- **Switch model**: pass gates are sky130 g5v0d10v5 L=0.5 W=2 nfet+pfet halves; the pfet half is near threshold at the 0.6-0.9 V signal swing (control hi 2.5 V, lo 0 V). Charge injection and clock feedthrough are only as good as the compact model's transient behaviour of those devices; no layout parasitics, no clock wiring capacitance, and the clock is an ideal source, not a real clock generator.",
           "- **Auto-zero alternative not built**: DR-007 allows chop OR auto-zero; only the chopper is measured here.",
           f"- **Clocked coverage**: {len(tr)} corner point(s) at N = {rec['n_tran']}; the static figure covers the full 15-corner grid. The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape); its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
