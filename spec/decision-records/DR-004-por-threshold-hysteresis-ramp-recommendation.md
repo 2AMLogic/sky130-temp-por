@@ -10,6 +10,8 @@
   three rows remain `not ratified` and none moves to `spec/target-spec.md`.
   Evidence published after this record's date is disclosed in "Evidence
   since 2026-10-09" below. Awards no T1 tier and relaxes nothing.
+  Merging this PR ratifies this record, once the independent EE and market
+  keys have both approved its current head.
 - **Date**: 2026-10-09
 - **Decided by**: Loom Builder agent, issue #123
 
@@ -57,7 +59,10 @@ no mismatch Monte Carlo** (the #102 README says so explicitly).
 
 **2a. Recommend recording a provisional corner envelope** (real-bias-core is
 the binding variant, because it is the block that ships; ideal-bias is
-corroborating). Current circuit, MOS x temperature main grid, schematic:
+corroborating). Current circuit, MOS x temperature main grid, schematic,
+primary 100 V/s sweep rate, no mismatch (every envelope and extremum in 2a
+and 3a is a 100 V/s value unless it says otherwise; the 50 V/s half-rate guard
+is quoted separately below):
 
 | quantity | min (corner) | max (corner) | record |
 |---|---|---|---|
@@ -106,7 +111,8 @@ ratified yet. Missing evidence, specifically:
 
 ### Row 3 (README "POR hysteresis", `[TBD-3]`): floor candidate, ceiling TBD
 
-**3a. Corner envelope** (hysteresis = VPOR↑ - VPOR↓ at the same corner):
+**3a. Corner envelope** (hysteresis = VPOR↑ - VPOR↓ at the same corner;
+primary 100 V/s sweep rate, PVT or passive-skew corners, no mismatch):
 
 | variant and sweep (schematic) | min (corner) | max (corner) | record |
 |---|---|---|---|
@@ -116,11 +122,22 @@ ratified yet. Missing evidence, specifically:
 | real-bias, older `bias_core`, ll/hh | 147.8 mV (ll, 125 C) | 158.1 mV (hh, 27 C) | 20261009-062845-bf30f6c-real-bias-core-passive-skew |
 | ideal-bias, ll/hh | 141.8 mV (ll, 125 C) | 150.3 mV (hh, -40 C) | 20261009-062844-09eb234-ideal-bias-passive-skew |
 
-The lowest schematic value is **139.7 mV** (ideal-bias, sf, 125 C); post-layout
-ideal-bias reaches 138.0 mV at the same corner. The lowest for the shipped
-variant on the current circuit, schematic, is **146.1 mV** (sf, 125 C). The
-highest schematic value is 158.1 mV (older `bias_core`, hh, 27 C), above the
-current main grid's 156.9 mV; no ll/hh sweep of the current circuit exists. Recommend the
+At the primary 100 V/s rate the lowest schematic corner value is **139.7 mV**
+(ideal-bias, sf, 125 C); post-layout ideal-bias reaches 138.0 mV at the same
+corner. The lowest for the shipped variant on the current circuit, schematic,
+is **146.1 mV** (sf, 125 C). The highest schematic value at that rate is
+158.1 mV (older `bias_core`, hh, 27 C), above the current main grid's
+156.9 mV; no ll/hh sweep of the current circuit exists.
+
+These are not the lowest values on record. At the 50 V/s half-rate guard the
+same corner (sf, 125 C) measures 140.95 mV (real-bias, current circuit,
+schematic, `20261124-032201-1de4b460-real-bias-core`), 137.44 mV
+(ideal-bias, schematic, `20261009-054322-10d3e9f-ideal-bias`) and 136.01 mV
+(ideal-bias, extracted, `20261010-011227-e2e3fff-ideal-bias-postlayout`).
+Mismatch is wider still: the 15,000 valid nominal draws of the current
+real-bias comparator (100 V/s, schematic,
+`20261221-225231-999676dc-real-bias-core-mismatch-mc`) span 126.73–178.91 mV.
+Recommend the
 operators treat these as the sky130-derived basis for any floor. This record
 does **not** recommend carrying the README's former "≥100 mV" as a sky130
 number: it is a gf180 figure (DR-003 row 5). Whatever floor is ratified
@@ -195,8 +212,11 @@ marked "provisional, corner-only"; the numeric bounds and the ceiling stay
   envelope as "provisional".
 - The +253.8 mV margin is a corner number only; it must not be quoted as the
   design margin until Monte Carlo exists.
-- Hysteresis on sky130 measured ~138-158 mV across all variants; the room a
-  floor leaves depends on the mismatch spread. Same-draw Monte Carlo now gives
+- Hysteresis corner values on sky130 at the primary 100 V/s rate, schematic
+  and post-layout, all variants, run ~138-158 mV. The 50 V/s guard reaches
+  down to 136.01 mV (§3a). Neither range includes mismatch, and the room a
+  floor leaves depends on the mismatch spread (126.73–178.91 mV over 15,000
+  nominal draws, §3a). Same-draw Monte Carlo now gives
   that distribution for the nominal real-bias-core comparator (tt, 27 C:
   155.3 mV mean, 6.2 mV sample sigma; corner means 145.7-156.2 mV, sigmas
   5.6-6.4 mV; record `20261221-225231-999676dc-real-bias-core-mismatch-mc`).
@@ -226,7 +246,8 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    extrema do move: at sf, −40 °C the extracted real-bias edges are
    2.6890 / 2.5340 V, below the schematic minima, and at sf, 125 °C extracted
    hysteresis is 144.5 mV (real-bias; 144.3 mV in the
-   `20261220-040738-55c8db71` replay) and 138.0 mV (ideal-bias). The §2a and
+   `20261220-040738-55c8db71` replay) and 138.0 mV (ideal-bias), all at
+   100 V/s (the 50 V/s guard values are in §3a). The §2a and
    §3a schematic envelopes therefore do not bound post-layout values. Not modelled: lateral coupling and
    distributed RC. The block-level grid is #454.
 2. **Mismatch Monte Carlo (issues #348 and #749,
@@ -243,17 +264,35 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    record's §2b provisional reference, declares no target yield, and says
    its limit, sample size and control are to be revisited once this record
    is ratified; that revisit is follow-on work, not part of the ratification.
-3. **As-drawn `temp_por_top` ramp grid (row 8).** "Row 8" above says no
-   usable as-drawn result exists. Records now exist under
+3. **Historical as-drawn `temp_por_top` ramp grids (row 8).** "Row 8" above
+   says no usable as-drawn result exists. Records now exist under
    `sim/supply-ramp-top/records/`: `20261010-015905-fbd6329` (klt `0.5.0`,
    ngspice-46, the `c6d73a35` PDK pin) and `20261220-131121-604b257d` (klt
    `0.10.0`, ngspice-47, the `f6eeac7d` pin, the same decks resubmitted),
    each 360 of 360 points over 8 exploratory rates × 15 PVT corners × 3
-   final supplies. Each record states it is not a spec claim. Physicality:
+   final supplies. **Both ran the October circuit (`bias_core` XRT
+   `L=17.5` µm), not the current assembly (`L=350` µm)**; "as-drawn" is
+   their variant name, and the December record states that its decks differ
+   from a live build. None of the counts in this item is coverage of the
+   current circuit. Each record states it is not a spec claim. Physicality:
    every rate has nonphysical-node points (15–24 of 45 in the October run,
    12–22 in December). Transitions: only some rates fail
    (`reassert_after_release` or `no_release`): 2 points at 2 rates in October,
-   4 points at 3 rates in December. December's 100 kV/s slice, for example,
-   passes 45/45 transitions and has 12 nonphysical points. This record
-   reads no ramp-rate envelope out of them; the recommendation to ratify no
-   numeric envelope stands.
+   4 points at 3 rates in December. December's 100 kV/s slice of the
+   historical circuit, for example, passes 45/45 transitions and has 12
+   nonphysical points.
+
+   **Current assembly (live deck, XRT `L=350` µm).** The one committed result
+   is the DR-003 endpoint check,
+   `20261223-171102-137b59ea-endpoints` (100 kV/s only, 20 endpoint
+   combinations: 5 MOS corners × −40/125 °C × 2.97/3.63 V): 19 of 20
+   transition passes and 15 of 20 clean on transitions and physicality. At
+   `ss`, −40 °C, 3.63 V `RESETn` did not release within the recorded window,
+   on a nonphysical solver branch.
+   [DR-013](DR-013-assembled-bench-endpoint-check.md) (record
+   `20261223-184035-b1558fe9-endpoint-solver`) classifies that endpoint
+   **unresolved**, along with three other endpoints; the fifth suspect is a
+   solver artifact. No rate grid of the current circuit is cited here.
+
+   This record reads no ramp-rate envelope out of any of these; the
+   recommendation to ratify no numeric envelope stands.
