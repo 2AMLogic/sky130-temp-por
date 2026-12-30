@@ -16,6 +16,27 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "self-checks.yml"
 
 
+def literal_block(lines, key_indent):
+    """Return the text of a `|` block scalar that follows a `run:` key.
+
+    As in YAML, the first non-blank line sets the block's indentation, which is
+    removed; deeper indentation and interior blank lines are kept. The block
+    ends at the first non-blank line indented less than that. Trailing newlines
+    are dropped: bash does not need them.
+    """
+    width = None
+    body = []
+    for line in lines:
+        indent = len(line) - len(line.lstrip(" "))
+        if line.strip():
+            if width is None and indent > key_indent:
+                width = indent
+            if width is None or indent < width:
+                break
+        body.append(line)
+    return "\n".join(line[width:] for line in body).rstrip("\n")
+
+
 def steps(text):
     """Yield (name, script) for each unguarded step with a `run:` key."""
     lines = text.splitlines()
@@ -36,16 +57,18 @@ def steps(text):
         if any(re.match(r"^\s+(- )?if:", b) for b in block):
             continue
         for k, b in enumerate(block):
-            rm = re.match(r"^(\s+)(?:- )?run:\s*(.*)$", b)
+            rm = re.match(r"^(\s+(?:- )?)run:\s*(.*)$", b)
             if not rm:
                 continue
-            if rm.group(2) in ("|", ">", "|-"):
-                body = []
-                for c in block[k + 1:]:
-                    body.append(c.strip())
-                yield name, "\n".join(x for x in body if x)
+            value = rm.group(2).rstrip()
+            if value in ("|", "|-"):
+                yield name, literal_block(block[k + 1:], len(rm.group(1)))
+            elif value.startswith(("|", ">")):
+                # Running it with different text from CI would be worse.
+                raise ValueError(f"step {name!r}: unsupported block header "
+                                 f"{value!r}; use `|` or `|-`")
             else:
-                yield name, rm.group(2)
+                yield name, value
             break
 
 
@@ -60,7 +83,11 @@ def local_baseline():
 
 
 def main():
-    found = list(steps(WORKFLOW.read_text()))
+    try:
+        found = list(steps(WORKFLOW.read_text()))
+    except ValueError as e:
+        print(f"error: {WORKFLOW}: {e}", file=sys.stderr)
+        return 2
     if not found:
         print(f"error: no run steps parsed from {WORKFLOW}", file=sys.stderr)
         return 2
