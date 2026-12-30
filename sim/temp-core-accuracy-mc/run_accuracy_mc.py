@@ -389,7 +389,7 @@ def measurements():
     return ms
 
 
-def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_wait_s=0):
+def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_wait_s=0, seed_mode=None):
     procs, supplies = corners or (PROCS, SUPPLIES)
     mm = term != "nominal"
     return sim_common.base_request(
@@ -401,7 +401,7 @@ def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_w
         timeout,
         capacity_wait_s=capacity_wait_s,
         waveforms=False,
-        monte_carlo={"n": n, "seed": seed, "vary": "mismatch"} if mm else None,
+        monte_carlo={"n": n, "seed": seed, "vary": "mismatch", **({"seed_mode": seed_mode} if seed_mode else {})} if mm else None,
     )
 
 
@@ -771,8 +771,10 @@ def parse_cid(cid):
     return proc, supply, sample
 
 
-def load_term(run_dir, term):
+def load_term(run_dir, term, merged=False):
     """-> {'report': dict|None, 'refusal': ..., 'missing_procs': [...], 'corners': {(proc, supply): {sample|None: {meas...} | {'_error': str}}}}
+
+    `merged` reads a mismatch term that was submitted as ONE request over every process section (issue #865).
 
     nominal is one request; every mismatch term is one request PER PROCESS section (the fleet job limit is ~1 h at
     concurrency 1), merged here.  A process whose request has no usable report is listed in missing_procs.
@@ -783,7 +785,7 @@ def load_term(run_dir, term):
     process job's own `environment.remote` and `environment.engine_version` -- the per-job
     provenance `observed_provenance()` joins over (issue #312)."""
     ent = {"report": None, "refusal": None, "missing_procs": [], "jobs": {}, "engines": {}, "corners": {}}
-    dirs = [(None, run_dir / term)] if term == "nominal" else [(p, run_dir / term / p) for p in PROCS]
+    dirs = [(None, run_dir / term)] if term == "nominal" or merged else [(p, run_dir / term / p) for p in PROCS]
     reps = []
     for proc, d in dirs:
         rp = d / "report.json"

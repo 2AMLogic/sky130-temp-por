@@ -533,5 +533,102 @@ class Defaults(unittest.TestCase):
         self.assertIn((proc, float(supply), w["T"]), rco.TRAN_PTS_DEFAULT)
 
 
+class DrawIdentity(unittest.TestCase):
+    """Issue #865: same-draw identity is a measured verdict (sentinel readings), not a seed or label match."""
+
+    BASE = 100
+
+    def draws(self, tran_sent=None, b_sent=None):
+        key = lambda i: ("fs", 2.97, i)  # noqa: E731
+        seed = lambda i: self.BASE + i  # noqa: E731
+        sent = lambda i: (0.80 + 0.005 * i, 0.82 - 0.004 * i)  # noqa: E731
+        dc = {ph: {key(i): {"rndseed": seed(i), "sent": {t: sent(i) for t in m.TEMPS}} for i in range(3)} for ph in rco.PHASES}
+        if b_sent:
+            dc["b"][key(1)]["sent"] = {t: b_sent for t in m.TEMPS}
+        tran = {("fs", 2.97, -40.0): {i: {"rndseed": seed(i), "sent": (tran_sent or {}).get(i, sent(i))} for i in range(3)}}
+        return dc, tran
+
+    def point(self, *a, **k):
+        r = rco.draw_identity(*self.draws(*a, **k), self.BASE)
+        return r, r["points"][("fs", 2.97, -40.0)]
+
+    def test_matching_sentinels_establish_identity(self):
+        r, p = self.point()
+        self.assertTrue(r["dc_phases"]["established"])
+        self.assertTrue(p["established"])
+
+    def test_same_seed_and_label_but_different_draw_is_refused(self):
+        _r, p = self.point(tran_sent={2: (0.9, 0.9)})
+        self.assertFalse(p["established"])
+        self.assertEqual([x["match"] for x in p["rows"]], [True, True, False])
+
+    def test_phase_mismatch_blocks_every_point(self):
+        r, p = self.point(b_sent=(0.7, 0.7))
+        self.assertFalse(r["dc_phases"]["established"])
+        self.assertFalse(p["established"])
+
+    def test_sentinels_that_cannot_tell_draws_apart_prove_nothing(self):
+        dc, tran = self.draws()
+        for d in (*dc.values(),):
+            for v in d.values():
+                v["sent"] = {t: (0.8, 0.8) for t in m.TEMPS}
+        for v in tran[("fs", 2.97, -40.0)].values():
+            v["sent"] = (0.8, 0.8)
+        self.assertFalse(rco.draw_identity(dc, tran, self.BASE)["points"][("fs", 2.97, -40.0)]["established"])
+
+    def graded(self, dc, tran, headline):
+        ident = rco.draw_identity(dc, tran, self.BASE)
+        resid = {("fs", 2.97): {t: {0: 1.0, 1: 2.0, 2: 4.0} for t in m.TEMPS}}
+        rows = {"rows": [{"sample": i, "valid": True, "resid_in_mV": v} for i, v in enumerate((1.0, 2.0, 3.0))]}
+        return rco.matched_comparison(ident, {("fs", 2.97): {"stats": {}}}, resid,
+                                      {("fs", 2.97, -40.0): rows}, headline, [], 3, 3)
+
+    def test_unverified_static_value_never_governs_and_flags_follow_the_matched_grade(self):
+        head = {"worst_sd": {"corner": "fs_2.97V", "value": 99.0, "T": -40}, "n_at_worst": 3}
+        legacy = {"static_worst_point": "fs / 2.97 V / -40 C", "comparison_complete": True,
+                  "transient_covers_static_worst": True, "transient_covers_tt_nominal": True}
+        c = self.graded({"a": {}, "b": {}}, {}, head)  # no sentinel evidence at all
+        self.assertEqual(c["static_full_grid_status"], "unverified")
+        self.assertIsNone(c["governing_sd_mV"])
+        flags = rco.apply_matched_verdict(legacy, c)
+        self.assertFalse(flags["comparison_complete"])
+        self.assertFalse(flags["transient_covers_static_worst"])
+        self.assertFalse(flags["transient_covers_tt_nominal"])
+        c = self.graded(*self.draws(), head)
+        self.assertEqual(c["governing_sd_mV"], 99.0)
+        self.assertTrue(rco.apply_matched_verdict(legacy, c)["transient_covers_static_worst"])
+
+    def test_a_static_pair_without_sentinels_leaves_dc_pairing_unestablished(self):
+        dc, tran = self.draws()
+        r = rco.draw_identity(dc, tran, self.BASE, [("fs", 2.97, 0), ("fs", 2.97, 7)])
+        self.assertEqual(r["dc_phases"]["n_static_pairs_unchecked"], 1)
+        self.assertFalse(r["dc_phases"]["established"])
+
+    def test_matched_comparison_uses_matched_samples_only(self):
+        ident = rco.draw_identity(*self.draws(tran_sent={2: (0.9, 0.9)}), self.BASE)
+        resid = {("fs", 2.97): {t: {0: 1.0, 1: 2.0, 2: 50.0} for t in m.TEMPS}}
+        tran = {("fs", 2.97, -40.0): {"rows": [{"sample": i, "valid": True, "resid_in_mV": v} for i, v in enumerate((1.5, 2.5, 60.0))]}}
+        c = rco.matched_comparison(ident, {("fs", 2.97): {"stats": {}}}, resid, tran, None, [], 100, 3)
+        p = c["points"]["fs_2.97V_-40C"]
+        self.assertEqual(p["matched_samples"], [0, 1])
+        self.assertAlmostEqual(p["static"]["mean"], 1.5)
+        self.assertAlmostEqual(p["clocked"]["mean"], 2.0)
+        self.assertFalse(c["complete"])  # tt / 3.30 V / 27 C was never clocked
+
+
+class SentinelDecks(unittest.TestCase):
+    def test_every_chop_deck_and_request_carries_the_fingerprint(self):
+        for deck in (rco.chop_netlist("amp", phase="a"), rco.chop_netlist("amp", tran=m.CHOP_TRAN_DEFAULT)):
+            self.assertIn("XSENT0 SENT0", deck)
+            self.assertIn("XSENT1 SENT1", deck)
+            self.assertTrue(deck.endswith(".end\n"))
+        dc = rco.build_dc_request("amp", "batch", 4, 7, (["fs"], [2.97]))
+        tr = rco.build_tran_request("amp", "fs", 2.97, -40, 4, 7, 600)
+        for req in (dc, tr):
+            self.assertEqual(req["monte_carlo"]["seed_mode"], "sequential")
+        self.assertIn("sent0", [x["name"] for x in tr["measurements"]])
+        self.assertIn("sent1_m40", [x["name"] for x in dc["measurements"]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -208,11 +208,6 @@ FIXTURE_SEEDS: dict[str, str] = {
     # the corpus; the `full` grid's `.json` twin seeds the fixture doc.
     "sim/por-bias-ok-early-assert/run_early_assert.py":
         "sim/por-bias-ok-early-assert/records/20261123-220630-e2525b25-full.md",
-    # The one committed `.md` record was written before this runner rendered its trailer
-    # through the shared helper (no `Written by` line), so none is in the corpus; its
-    # `.json` twin seeds the fixture doc.
-    "sim/temp-core-chop-offset/run_chop_offset.py":
-        "sim/temp-core-chop-offset/records/20261121-111224-58a328f9.md",
 }
 
 
