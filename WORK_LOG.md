@@ -10,8 +10,18 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-30
+
+- **PR #868**: sim(chop-offset): complete static vs clocked comparison, sf/3.30 V/-40 C clocked (#865)
+- **PR #866**: sim(chop-offset): static vs clocked residual offset on the current circuit, with measured draw identity
+- **PR #472**: sim: chop-degen temp_core variant + measured chopper residual offset (DR-007 item 1)
+- **Issue #867** (closed): Clock the chop-degen residual at the current static worst point (sf / 3.30 V / -40 C)
+- **Issue #865** (closed): Compare clocked and static temp_core residual offset on the current circuit
+- **Issue #461** (closed): temp_core: build DR-007 chopped-amplifier + degenerated-mirror sim variant and measure chopper residual offset (part a of #456)
+
 ### 2026-12-29
 
+- **PR #864**: chore(loom): resync installed Loom to v0.20.203
 - **PR #861**: chore(loom): resync installed Loom to v0.20.200
 
 ### 2026-12-28
@@ -614,13 +624,3 @@ Chronological record of recently merged pull requests and closed issues. This fi
 ### 2026-11-02
 
 - **Issue #260** (closed): T1 item 11 (power delivery): block-level temp_por_top ERC spec that accounts for the NT-biased temp_core nwells (2 erc.missing_tie)
-
-### 2026-10-28
-
-- **PR #265**: fix: name both graded tie classes in temp_por_top ERC ties_disclosure
-- **Issue #263** (closed): temp_por_top ERC spec: ties_disclosure still says only nwell->VDD is graded
-- **PR #262**: feat: add block-specific ERC supply spec for temp_por_top NT wells
-- **PR #261**: fix: grade signoff items 3, 4, 11 against temp_por_top, not bias_core
-- **Issue #259** (closed): T1 status: correct README and signoff-report claim that items 3, 4 and 11 are met — they grade the bias_core sub-block; block-level temp_por_top LVS is partial and ERC has 2 findings
-- **PR #258**: refactor: hoist selftest record scaffolding and wave fixture writer into sim_common
-- **Issue #254** (closed): Consolidate duplicated selftest record scaffolding and fixture writer into sim_common
