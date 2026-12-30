@@ -93,6 +93,31 @@ class Steps(unittest.TestCase):
                 workflow = f"      - run: {header}\n          true\\\n\n"
                 self.assertEqual(list(steps(workflow)), [("(unnamed)", script)])
 
+    def test_final_newline_needs_a_line_break_in_the_file(self):
+        for header in ("|", "|-"):
+            with self.subTest(header=header):
+                workflow = f"      - run: {header}\n          true\\"
+                self.assertEqual(list(steps(workflow)),
+                                 [("(unnamed)", "true\\")])
+
+    def test_break_before_the_next_step_is_kept(self):
+        workflow = "      - run: |\n          echo a\n      - run: echo b\n"
+        self.assertEqual(list(steps(workflow)), [
+            ("(unnamed)", "echo a\n"), ("(unnamed)", "echo b")])
+
+    def test_tab_line_sets_the_indentation(self):
+        workflow = ("      - run: |\n"
+                    "          \t\n"
+                    "            echo running\n"
+                    "          exit 1\n")
+        self.assertEqual(list(steps(workflow)), [
+            ("(unnamed)", "\t\n  echo running\nexit 1\n")])
+
+    def test_over_indented_leading_blank_line_is_rejected(self):
+        workflow = "      - run: |\n            \n          echo a\n"
+        with self.assertRaises(ValueError):
+            list(steps(workflow))
+
     def test_baseline_extends_the_last_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             workflow = Path(tmp) / "self-checks.yml"

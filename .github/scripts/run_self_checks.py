@@ -19,29 +19,46 @@ WORKFLOW = ROOT / ".github" / "workflows" / "self-checks.yml"
 def literal_block(lines, key_indent, header):
     """Return the text of a `|` block scalar that follows a `run:` key.
 
-    As in YAML, the first non-blank line sets the block's indentation, which is
-    removed; deeper indentation and interior blank lines are kept. The block
-    ends at the first non-blank line indented less than that. Trailing blank
-    lines are dropped, then `|` keeps one final newline and `|-` keeps none:
-    bash reads a final backslash differently with and without it.
+    `lines` is the rest of the file, split on "\\n" only, so a last element
+    that is not empty had no line break. As in YAML, a line is blank only if
+    it holds nothing but spaces (a tab is content), and the first non-blank
+    line sets the block's indentation, which is removed; deeper indentation
+    and interior blank lines are kept. The block ends at the first non-blank
+    line indented less than that. Trailing blank lines are dropped, then `|`
+    keeps the final line break, if there was one, and `|-` drops it: bash
+    reads a final backslash differently with and without it. A leading blank
+    line with more spaces than the first content line is not valid YAML and
+    raises ValueError.
     """
     width = None
+    leading = 0
     body = []
+    end = ""
     for line in lines:
         indent = len(line) - len(line.lstrip(" "))
-        if line.strip():
+        if line.strip(" "):
             if width is None and indent > key_indent:
+                if indent < leading:
+                    raise ValueError("a leading blank line in a block is "
+                                     "indented deeper than its first line")
                 width = indent
             if width is None or indent < width:
+                end = "\n"  # the last body line was followed by this one
                 break
+        elif width is None:
+            leading = max(leading, indent)
         body.append(line)
-    script = "\n".join(line[width:] for line in body).rstrip("\n")
-    return script + "\n" if header == "|" and script else script
+    if width is None:
+        return ""
+    text = "\n".join(line[width:] for line in body) + end
+    script = text.rstrip("\n")
+    keep = header == "|" and script and text != script
+    return script + "\n" if keep else script
 
 
 def steps(text):
     """Yield (name, script) for each unguarded step with a `run:` key."""
-    lines = text.splitlines()
+    lines = text.split("\n")
     i = 0
     while i < len(lines):
         m = re.match(r"^(\s*)- (?:name: (.*)|(\w+):.*)$", lines[i])
@@ -53,7 +70,7 @@ def steps(text):
         while j < len(lines) and not re.match(rf"^\s{{{indent}}}- ", lines[j]) \
                 and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > indent):
             j += 1
-        block = lines[i:j]
+        start, block = i, lines[i:j]
         i = j
         name = m.group(2) or "(unnamed)"
         # Only the step mapping's own keys count: deeper lines that look like
@@ -67,7 +84,8 @@ def steps(text):
                 continue
             value = rm.group(2).rstrip()
             if value in ("|", "|-"):
-                yield name, literal_block(block[k + 1:], len(rm.group(1)), value)
+                yield name, literal_block(lines[start + k + 1:],
+                                          len(rm.group(1)), value)
             elif value.startswith(("|", ">")):
                 # Running it with different text from CI would be worse.
                 raise ValueError(f"step {name!r}: unsupported block header "
