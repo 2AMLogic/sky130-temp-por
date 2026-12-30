@@ -680,13 +680,16 @@ def _dv(x, y):
     return max(abs(a - b) for a, b in zip(x, y))
 
 
-def draw_identity(dc, tran, base_seed):
+def draw_identity(dc, tran, base_seed, static_ids=()):
     """Measured same-draw verdicts, never inferred from seeds or sample labels alone.
 
     DC phases: for every sample both phases returned, equal rndseed (= the expected one) and both sentinels equal
     within SENT_TOL_V at every temperature.  Each transient point: the same three-way test of each transient sample
     against both DC phases at the point's temperature, plus separation -- a transient sample must NOT also match
-    any OTHER DC sample of that corner, otherwise the sentinels could not tell draws apart."""
+    any OTHER DC sample of that corner, otherwise the sentinels could not tell draws apart.
+
+    `static_ids` are the (process, supply, sample) of every static pair that enters a statistic: one without sentinel
+    readings in both phases was never checked, so the DC verdict is not established."""
     a, b = dc["a"], dc["b"]
     shared = sorted(set(a) & set(b))
     bad, worst = [], 0.0
@@ -696,8 +699,9 @@ def draw_identity(dc, tran, base_seed):
         want = base_seed + k[2]
         if d > SENT_TOL_V or not a[k]["rndseed"] == b[k]["rndseed"] == want:
             bad.append(f"{k[0]}_{k[1]:.2f}V mc{k[2]}")
+    unchecked = sorted(set(static_ids) - set(shared))
     dc_res = {"n_pairs_checked": len(shared), "max_sentinel_diff_V": worst if shared else None, "mismatches": bad,
-              "established": bool(shared) and not bad}
+              "n_static_pairs_unchecked": len(unchecked), "established": bool(shared) and not bad and not unchecked}
     points = {}
     for (proc, supply, temp), samples in sorted(tran.items()):
         rows, seps = [], []
@@ -747,15 +751,30 @@ def matched_comparison(identity, per_corner, resid, tran, headline, static_missi
             "clocked_minus_static": stat_mV([clocked[i] - r[t][i] for i in matched]),
             "full_static": full, "complete": ident["established"] and len(matched) >= 2 and _fin(st["sd"]) and _fin(ck["sd"])}
     need = [p for p in points.values() if p["required"]]
-    complete = bool(headline) and not static_missing and all(p["complete"] for p in need)
+    verified = identity["dc_phases"]["established"]  # A/B pairing of the static values, measured
+    complete = bool(headline) and verified and not static_missing and all(p["complete"] for p in need)
     cands = [(p["clocked"]["sd"], f"clocked, {k}, matched n = {p['n_matched']}") for k, p in points.items() if p["complete"]]
-    if headline:
+    if headline and verified:  # an unverified static figure stays descriptive: it never governs
         w = headline["worst_sd"]
         cands.append((w["value"], f"static, full grid, {w['corner']} / {w['T']} C, n = {headline['n_at_worst']}"))
     gov = max(cands, default=None)
     return {"points": points, "complete": complete, "dr007_mV": DR007_RESIDUAL_MV,
+            "static_full_grid_status": "verified" if verified else "unverified",
             "governing_sd_mV": gov[0] if gov else None, "governing_source": gov[1] if gov else None,
             "exceeds_dr007": gov[0] > DR007_RESIDUAL_MV if gov else None}
+
+
+def apply_matched_verdict(comparison, matched):
+    """The json `comparison` flags, taken from the same draw-aware grade the record's prose states."""
+    need = [(k, p) for k, p in matched["points"].items() if p["required"]]
+    done = {k for k, p in need if p["complete"]}
+    sp = comparison.get("static_worst_point")
+    worst = None
+    if sp:
+        proc, supply, temp = (x.strip() for x in sp.split("/"))
+        worst = f"{proc}_{float(supply.split()[0]):.2f}V_{float(temp.split()[0]):g}C"
+    return {**comparison, "comparison_complete": matched["complete"],
+            "transient_covers_static_worst": worst in done, "transient_covers_tt_nominal": "tt_3.30V_27C" in done}
 
 
 def submitted_xrt(deck_paths):
@@ -801,6 +820,8 @@ def render_matched(rec):
     if c["governing_sd_mV"] is not None:
         L += [f"Governing measured residual within this coverage: **{f3(c['governing_sd_mV'])} mV** sample sd ({c['governing_source']}), "
               f"which **{'exceeds' if c['exceeds_dr007'] else 'is within'}** DR-007 item 1's {c['dr007_mV']} mV assumption."]
+    if c.get("static_full_grid_status") == "unverified":
+        L += ["The static figures are **UNVERIFIED** (DC phase A/B pairing not established): they are descriptive only and do not govern."]
     L += ["", f"Limits of the clocked sample: at most {n} matched draws per point, so a clocked sd carries a 95 % chi-square interval of "
           f"{_fmt_sigma_interval(n)} its value; only the listed PVT points are clocked, so the clocked residual is unmeasured elsewhere.", "",
           "## Clock, window and settling", ""]
@@ -957,6 +978,8 @@ def render_md(rec):
     # fleet / not run
     if rec["not_run_units"]:
         L += [f"**PARTIAL: units NOT-RUN (fleet refusal/timeout): {', '.join(rec['not_run_units'])}.** Nothing was substituted by a local grid.", ""]
+    if rec.get("run_history"):
+        L += ["## Run history (operator notes for this run)", "", *[f"- {note}" for note in rec["run_history"]], ""]
     # limits
     L += ["## Not measured / limits of this record", "",
           f"- **Sensitivity G**: referred through DR-007's dPTAT/dVos = {DR007_SENSITIVITY:g} V/V ((R2+R2TRIM)/R1), not re-extracted from this deck; the chopper adds no device in the R1/R2 path, but any error in that figure scales every input-referred number here linearly.",
@@ -967,13 +990,11 @@ def render_md(rec):
              "Draw identity is checked from the request/deck/seed mapping before grading (a mismatch refuses the record); the ratio above (paired sd over sqrt(var A + var B)/2, ~1 for independent draws) measures cancellation strength, not draw identity."),
           "- **Switch model**: pass gates are sky130 g5v0d10v5 L=0.5 W=2 nfet+pfet halves; the pfet half is near threshold at the 0.6-0.9 V signal swing (control hi 2.5 V, lo 0 V). Charge injection and clock feedthrough are only as good as the compact model's transient behaviour of those devices; no layout parasitics, no clock wiring capacitance, and the clock is an ideal source, not a real clock generator.",
           "- **Auto-zero alternative not built**: DR-007 allows chop OR auto-zero; only the chopper is measured here.",
-          f"- **Clocked coverage**: {len(tr)} corner point(s) at N = {rec['n_tran']}; the static figure covers {15 - len(corners_without_sd(rec['per_corner']))} of the 15 grid corners. {'The transient draws are matched to DC draws (see Same-draw identity)' if rec.get('matched') else "The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape)"}; its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
+          f"- **Clocked coverage**: {sum(_fin(r['resid_stats']['sd']) for r in tr.values())} of {len(tr)} attempted corner point(s) have a graded clocked sd (N = {rec['n_tran']} requested per point); the static figure covers {15 - len(corners_without_sd(rec['per_corner']))} of the 15 grid corners. {'The transient draws are matched to DC draws (see Same-draw identity)' if rec.get('matched') else "The transient's mismatch draws are NOT the DC run's draws (different corner-axis shape)"}; its reference is the no-mismatch transient at the same PVT, the same statistic in the same units.",
           f"- **Statistical resolution**: N = {N} pairs per corner (95 % chi-square interval for sigma: {_fmt_sigma_interval(N)} the sample sd at N = {N}); N = {rec['n_tran']} transient samples per point.",
           "- **Everything the #105 campaign does not measure** (global process MC, systematic/gradient mismatch, trim ladder, readout chain) is unmeasured here too; the ripple reported must be filtered by whatever reads PTAT/CTAT downstream (not this experiment's business).",
-          *([("- **klt and fleet limitations met**: klt reports each sample's rndseed but not the drawn device parameters, so draw identity rests on "
-              "the harness's sentinel devices. Several submits were refused with `batch_no_capacity` after the 600 s wait and were resubmitted with "
-              "`--resume`. The DC legs were first split per process section (run `issue865`, abandoned unfinished because the launch queue made 36 jobs "
-              "impractical; none of its results are used) and then submitted as one request per (phase, term).")] if rec.get("matched") else [
+          *(["- **klt limitation**: klt reports each sample's rndseed but not the drawn device parameters, so draw identity rests on "
+             "the harness's sentinel devices."] if rec.get("matched") else [
           "- **klt capability gaps**: none hit -- the two-phase solve is two ordinary `klt sim` requests differing only in netlist literals, and the clocked check is a `tran` analysis with a PULSE-driven deck and a `monte_carlo` block (the same shape `sim/por-comparator-thresholds/` already submits); no gap to file at 2AMLogic/klayout-tools for this experiment."]),
           ""]
     artifact = (f"per-pair DC samples (`samples-dc.csv`) and transient rows (`samples-tran.csv`) are in the fleet artifact store: manifest `{rec['links']['artifact_manifest']}`, summary `{rec['links']['artifact_summary']}` (check with `klt artifact verify {rec['links']['artifact_manifest']}`)"
@@ -1195,7 +1216,8 @@ def cmd_record(args):
     write_tran_csv(cdir / "samples-tran.csv", tran)
     dc_draws, tran_draws = load_draws(run_dir)
     write_draws_csv(cdir / "samples-draws.csv", dc_draws, tran_draws)
-    identity = draw_identity(dc_draws, tran_draws, meta.get("seed", DEFAULT_SEED))
+    static_ids = [(p, sv, sid) for (p, sv), by_t in resid.items() for sid in set().union(*by_t.values())]
+    identity = draw_identity(dc_draws, tran_draws, meta.get("seed", DEFAULT_SEED), static_ids)
     matched = matched_comparison(identity, per_corner, resid, tran, headline, g["corners_without_sd"],
                                  meta.get("n", DEFAULT_N), meta.get("n_tran", N_TRAN))
     identity["points"] = {f"{k[0]}_{k[1]:.2f}V_{k[2]:g}C": v for k, v in identity["points"].items()}
@@ -1204,7 +1226,7 @@ def cmd_record(args):
     if headline:
         wc = headline["worst_sd"]
         sp = {"corner": wc["corner"], "T": wc["T"]}
-    comparison = compare_static_transient(headline, tran, g["corners_without_sd"])
+    comparison = apply_matched_verdict(compare_static_transient(headline, tran, g["corners_without_sd"]), matched)
     rec = {"record_id": rid, "experiment": SLUG, "issue": 865, "supersedes": PREDECESSOR, "seed_mode": meta.get("seed_mode"),
            "matched": matched, "draw_identity": identity, "settling": settling(tran_raw), "xrt_l": submitted_xrt(sorted(snap.glob("*.spice"))), "variant": VARIANT,
            "links": {"record": f"sim/{SLUG}/records/{rid}.md", "json": f"sim/{SLUG}/records/{rid}.json",
@@ -1223,7 +1245,7 @@ def cmd_record(args):
            "nominal_bad_corners": nominal_bad, "corners_without_pairs": g["corners_without_pairs"], "pair_identity_problems": ident, "none_control": ctrl, "transient": {f"{p[0]}_{p[1]:.2f}V_{p[2]:g}C": v for p, v in tran.items()},
            "comparison": comparison, "provenance": prov,
            "fleet_jobs": {u: {k: j.get(k) for k in ("job_id", "instance_type", "lifecycle", "state", "elapsed_seconds")} for u, j in fleet_jobs.items()},
-           "not_run_units": not_run, "resumes": meta.get("resumes", []),
+           "not_run_units": not_run, "resumes": meta.get("resumes", []), "run_history": args.history_note or [],
            "pdk": {"variant": pdk.variant, "installed_commit": pdk.installed_commit, "matches_pin": pdk.matches_pin, "pin": pdk.pin},
            "author": cr.default_author()}
     md = render_md(rec)  # render BEFORE publishing anything: a renderer failure must not leave a lone json twin
@@ -1323,6 +1345,8 @@ def main():
     rc = sub.add_parser("record")
     rc.add_argument("--run-id", required=True)
     rc.add_argument("--allow-dirty", action="store_true")
+    rc.add_argument("--history-note", action="append", metavar="TEXT",
+                    help="what happened in THIS run (refusals, retries, abandoned runs); repeatable, rendered in the record")
     rc.set_defaults(fn=cmd_record)
     a = ap.parse_args()
     return a.fn(a)

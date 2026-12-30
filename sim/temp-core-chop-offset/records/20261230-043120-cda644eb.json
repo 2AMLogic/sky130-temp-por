@@ -146,7 +146,8 @@
     "dr007_mV": 0.05,
     "governing_sd_mV": 1.3380547085625853,
     "governing_source": "clocked, fs_2.97V_-40C, matched n = 8",
-    "exceeds_dr007": true
+    "exceeds_dr007": true,
+    "static_full_grid_status": "verified"
   },
   "draw_identity": {
     "tolerance_V": 0.0001,
@@ -154,7 +155,8 @@
       "n_pairs_checked": 1500,
       "max_sentinel_diff_V": 0.0,
       "mismatches": [],
-      "established": true
+      "established": true,
+      "n_static_pairs_unchecked": 0
     },
     "points": {
       "fs_2.97V_-40C": {
@@ -1625,5 +1627,9 @@
       ]
     }
   },
-  "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com"
+  "author": "313063438+loom-fleet-dispatch[bot]@users.noreply.github.com",
+  "run_history": [
+    "Several submits were refused with `batch_no_capacity` after the 600 s wait and were resubmitted with `--resume`.",
+    "The DC legs were first split per process section (run `issue865`, abandoned unfinished because the launch queue made 36 jobs impractical; none of its results are used) and then submitted as one request per (phase, term)."
+  ]
 }

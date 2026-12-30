@@ -576,6 +576,34 @@ class DrawIdentity(unittest.TestCase):
             v["sent"] = (0.8, 0.8)
         self.assertFalse(rco.draw_identity(dc, tran, self.BASE)["points"][("fs", 2.97, -40.0)]["established"])
 
+    def graded(self, dc, tran, headline):
+        ident = rco.draw_identity(dc, tran, self.BASE)
+        resid = {("fs", 2.97): {t: {0: 1.0, 1: 2.0, 2: 4.0} for t in m.TEMPS}}
+        rows = {"rows": [{"sample": i, "valid": True, "resid_in_mV": v} for i, v in enumerate((1.0, 2.0, 3.0))]}
+        return rco.matched_comparison(ident, {("fs", 2.97): {"stats": {}}}, resid,
+                                      {("fs", 2.97, -40.0): rows}, headline, [], 3, 3)
+
+    def test_unverified_static_value_never_governs_and_flags_follow_the_matched_grade(self):
+        head = {"worst_sd": {"corner": "fs_2.97V", "value": 99.0, "T": -40}, "n_at_worst": 3}
+        legacy = {"static_worst_point": "fs / 2.97 V / -40 C", "comparison_complete": True,
+                  "transient_covers_static_worst": True, "transient_covers_tt_nominal": True}
+        c = self.graded({"a": {}, "b": {}}, {}, head)  # no sentinel evidence at all
+        self.assertEqual(c["static_full_grid_status"], "unverified")
+        self.assertIsNone(c["governing_sd_mV"])
+        flags = rco.apply_matched_verdict(legacy, c)
+        self.assertFalse(flags["comparison_complete"])
+        self.assertFalse(flags["transient_covers_static_worst"])
+        self.assertFalse(flags["transient_covers_tt_nominal"])
+        c = self.graded(*self.draws(), head)
+        self.assertEqual(c["governing_sd_mV"], 99.0)
+        self.assertTrue(rco.apply_matched_verdict(legacy, c)["transient_covers_static_worst"])
+
+    def test_a_static_pair_without_sentinels_leaves_dc_pairing_unestablished(self):
+        dc, tran = self.draws()
+        r = rco.draw_identity(dc, tran, self.BASE, [("fs", 2.97, 0), ("fs", 2.97, 7)])
+        self.assertEqual(r["dc_phases"]["n_static_pairs_unchecked"], 1)
+        self.assertFalse(r["dc_phases"]["established"])
+
     def test_matched_comparison_uses_matched_samples_only(self):
         ident = rco.draw_identity(*self.draws(tran_sent={2: (0.9, 0.9)}), self.BASE)
         resid = {("fs", 2.97): {t: {0: 1.0, 1: 2.0, 2: 50.0} for t in m.TEMPS}}
