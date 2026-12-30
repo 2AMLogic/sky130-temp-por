@@ -16,13 +16,14 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "self-checks.yml"
 
 
-def literal_block(lines, key_indent):
+def literal_block(lines, key_indent, header):
     """Return the text of a `|` block scalar that follows a `run:` key.
 
     As in YAML, the first non-blank line sets the block's indentation, which is
     removed; deeper indentation and interior blank lines are kept. The block
-    ends at the first non-blank line indented less than that. Trailing newlines
-    are dropped: bash does not need them.
+    ends at the first non-blank line indented less than that. Trailing blank
+    lines are dropped, then `|` keeps one final newline and `|-` keeps none:
+    bash reads a final backslash differently with and without it.
     """
     width = None
     body = []
@@ -34,7 +35,8 @@ def literal_block(lines, key_indent):
             if width is None or indent < width:
                 break
         body.append(line)
-    return "\n".join(line[width:] for line in body).rstrip("\n")
+    script = "\n".join(line[width:] for line in body).rstrip("\n")
+    return script + "\n" if header == "|" and script else script
 
 
 def steps(text):
@@ -54,15 +56,18 @@ def steps(text):
         block = lines[i:j]
         i = j
         name = m.group(2) or "(unnamed)"
-        if any(re.match(r"^\s+(- )?if:", b) for b in block):
+        # Only the step mapping's own keys count: deeper lines that look like
+        # `if:` or `run:` are block-scalar text or nested mappings.
+        key = rf"^((?: {{{indent}}}- | {{{indent + 2}}}))"
+        if any(re.match(key + "if:", b) for b in block):
             continue
         for k, b in enumerate(block):
-            rm = re.match(r"^(\s+(?:- )?)run:\s*(.*)$", b)
+            rm = re.match(key + r"run:\s*(.*)$", b)
             if not rm:
                 continue
             value = rm.group(2).rstrip()
             if value in ("|", "|-"):
-                yield name, literal_block(block[k + 1:], len(rm.group(1)))
+                yield name, literal_block(block[k + 1:], len(rm.group(1)), value)
             elif value.startswith(("|", ">")):
                 # Running it with different text from CI would be worse.
                 raise ValueError(f"step {name!r}: unsupported block header "
@@ -101,7 +106,8 @@ def main():
                       file=sys.stderr)
                 failed.append(name)
                 continue
-            script += f" --baseline {base}"
+            # Extend the last command, not a new line after `|`'s newline.
+            script = script.rstrip("\n") + f" --baseline {base}"
         print(f"==> {name}", flush=True)
         if subprocess.run(["bash", "-e", "-c", script], cwd=ROOT).returncode:
             failed.append(name)
