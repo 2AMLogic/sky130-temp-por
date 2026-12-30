@@ -771,8 +771,10 @@ def parse_cid(cid):
     return proc, supply, sample
 
 
-def load_term(run_dir, term):
+def load_term(run_dir, term, merged=False):
     """-> {'report': dict|None, 'refusal': ..., 'missing_procs': [...], 'corners': {(proc, supply): {sample|None: {meas...} | {'_error': str}}}}
+
+    `merged` reads a mismatch term that was submitted as ONE request over every process section (issue #865).
 
     nominal is one request; every mismatch term is one request PER PROCESS section (the fleet job limit is ~1 h at
     concurrency 1), merged here.  A process whose request has no usable report is listed in missing_procs.
@@ -783,7 +785,7 @@ def load_term(run_dir, term):
     process job's own `environment.remote` and `environment.engine_version` -- the per-job
     provenance `observed_provenance()` joins over (issue #312)."""
     ent = {"report": None, "refusal": None, "missing_procs": [], "jobs": {}, "engines": {}, "corners": {}}
-    dirs = [(None, run_dir / term)] if term == "nominal" else [(p, run_dir / term / p) for p in PROCS]
+    dirs = [(None, run_dir / term)] if term == "nominal" or merged else [(p, run_dir / term / p) for p in PROCS]
     reps = []
     for proc, d in dirs:
         rp = d / "report.json"

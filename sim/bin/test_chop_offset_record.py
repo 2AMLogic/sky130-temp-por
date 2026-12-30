@@ -540,7 +540,7 @@ class DrawIdentity(unittest.TestCase):
 
     def draws(self, tran_sent=None, b_sent=None):
         key = lambda i: ("fs", 2.97, i)  # noqa: E731
-        seed = lambda i: rco.proc_seed(self.BASE, "fs") + i  # noqa: E731
+        seed = lambda i: self.BASE + i  # noqa: E731
         sent = lambda i: (0.80 + 0.005 * i, 0.82 - 0.004 * i)  # noqa: E731
         dc = {ph: {key(i): {"rndseed": seed(i), "sent": {t: sent(i) for t in m.TEMPS}} for i in range(3)} for ph in rco.PHASES}
         if b_sent:

@@ -40,8 +40,8 @@ Negative control: the variant's own `none` term (every device wrapped to sigma =
 graded phase-matched against the variant's `nominal` on the driver's expected 15-corner
 grid, with the driver's existing three-state grader (a missing corner reads NOT VERIFIED).
 
-Execution model (host rules): every grid is ONE `klt sim` request per (term, phase,
-process section) -- or per (point, term) for the transient -- with a `monte_carlo` block,
+Execution model (host rules): every grid is ONE `klt sim` request per (term, phase)
+over all 15 corners -- or per (point, term) for the transient -- with a `monte_carlo` block,
 `--backend batch` and `batch.capacity_wait_s` 600.  This script NEVER launches ngspice
 over a grid itself and never falls back to a local grid if the fleet refuses; refusals are
 recorded and the record says NOT-RUN.  `probe` runs SINGLE local points only.
@@ -93,7 +93,6 @@ PREDECESSOR = "20261121-111224-58a328f9"  # the record this campaign re-runs on 
 # before and after the circuit, each diode-connected on its own ideal current: its voltage is a fingerprint of
 # that sample's random draw, measured on the fleet in every DC phase and every transient.
 SEED_MODE = "sequential"
-SEED_PROC_STRIDE = 1000  # per-process-section seed offset; > n, so no two (process, sample) share an rndseed
 SENTINELS = ("sent0", "sent1")
 _SENT_DEV = ("0 0 sky130_fd_pr__nfet_g5v0d10v5 L=0.5 W=0.42 nf=1 ad=0.1218 as=0.1218 pd=1.42 ps=1.42 "
              "nrd=0.69 nrs=0.69 sa=0 sb=0 sd=0 mult=1 m=1")
@@ -112,9 +111,13 @@ DR007_SENSITIVITY = 26.0  # DR-007: dPTAT/dVos = (R2+R2TRIM)/R1 V/V for this cel
 PAIRING_FACTOR_LIMIT = 0.707
 
 
-def proc_seed(base, proc):
-    """The request seed of one process section (rndseed of sample i is this + i under `seed_mode: sequential`)."""
-    return base + SEED_PROC_STRIDE * m.PROCS.index(proc)
+def dc_units(run_dir, phase, term, procs=None):
+    """The process-section keys one (phase, term) was submitted as: `[None]` for one request over every section
+    (what `run` submits), else one per section (the earlier layout)."""
+    d = dc_dir(run_dir, phase, term)
+    if term == "nominal" or (d / "request.json").is_file() or (d / "report.json").is_file():
+        return [None]
+    return list(procs or m.PROCS)
 
 
 def with_sentinels(deck):
@@ -272,7 +275,10 @@ def pair_identity_problems(run_dir, procs=None):
     draw-identical); a unit present in only one phase is a completeness matter, not an identity one."""
     problems = []
     for term in TERMS:
-        for pr in ([None] if term == "nominal" else (procs or m.PROCS)):
+        units = dc_units(run_dir, "a", term, procs)
+        if units != [None]:
+            units = list(dict.fromkeys(units + dc_units(run_dir, "b", term, procs)))
+        for pr in units:
             dirs = {ph: dc_dir(run_dir, ph, term, pr) for ph in PHASES}
             tag = f"{term}/{pr or 'all'}"
             reqs = {ph: _read_json(d / "request.json") for ph, d in dirs.items()}
@@ -373,9 +379,7 @@ def cmd_run(args):
     def one_dc(unit):
         phase, term, proc = unit
         d = dc_dir(run_dir, phase, term, proc)
-        seed = proc_seed(args.seed, proc) if proc else args.seed
-        req = build_dc_request(term, "batch", args.n, seed, ([proc], m.SUPPLIES) if proc else None,
-                               capacity_wait_s=args.wait_for_capacity)
+        req = build_dc_request(term, "batch", args.n, args.seed, capacity_wait_s=args.wait_for_capacity)
         held = outstanding(d, f"dc/{phase}/{term}" + (f"/{proc}" if proc else ""))
         if held:
             return held
@@ -385,7 +389,7 @@ def cmd_run(args):
                 raise StaleReport(f"dc/{phase}/{term}/{proc or 'all'}: usable report exists but is not from this request ({why}); "
                                  "use a new --run-id instead of resuming")
             return {"unit": f"dc/{phase}/{term}" + (f"/{proc}" if proc else ""), "skipped": "usable report exists"}
-        units = (1 if term == "nominal" else args.n) * len(m.SUPPLIES) * (1 if proc else len(m.PROCS))
+        units = (1 if term == "nominal" else args.n) * len(m.SUPPLIES) * len(m.PROCS)
         name = f"dc phase-{phase} {term}/{proc or 'all-proc'}"
         res = sim_common.submit_prepared(d, chop_netlist(term, phase=phase), req,
                                          f"{name}: {units} ngspice units -> batch fleet", name)
@@ -395,7 +399,7 @@ def cmd_run(args):
         (proc, supply, temp), term = unit
         d = tran_dir(run_dir, proc, supply, temp, term)
         n = 1 if term == "nominal" else args.n_tran
-        req = build_tran_request(term, proc, supply, temp, n, proc_seed(args.seed, proc), args.wait_for_capacity)
+        req = build_tran_request(term, proc, supply, temp, n, args.seed, args.wait_for_capacity)
         held = outstanding(d, f"tran/{tran_tag(proc, supply, temp)}/{term}")
         if held:
             return held
@@ -412,7 +416,7 @@ def cmd_run(args):
 
     if args.stage in ("dc", "both"):
         dc_terms = args.term or TERMS
-        units = [(ph, t, None if t == "nominal" else pr) for ph in PHASES for t in dc_terms for pr in ([None] if t == "nominal" else m.PROCS)]
+        units = [(ph, t, None) for t in dc_terms for ph in PHASES]  # one request per (phase, term): 15 corners each
         results += sim_common.fan_out(one_dc, units, args.jobs, label=lambda u: f"dc/{u[0]}/{u[1]}/{u[2] or 'all'}")
     if args.stage in ("tran", "both"):
         pts = [parse_tran_pt(s) for s in (args.tran_pt or [])] or TRAN_PTS_DEFAULT
@@ -436,12 +440,12 @@ def cmd_probe(args):
             d = run_dir / "probe" / f"phase-{args.phase}" / term
             d.mkdir(parents=True, exist_ok=True)
             (d / "netlist.spice").write_text(chop_netlist(term, phase=args.phase))
-            req = build_dc_request(term, "local", args.n, proc_seed(args.seed, proc), ([proc], [supply]))
+            req = build_dc_request(term, "local", args.n, args.seed, ([proc], [supply]))
         else:
             d = run_dir / "probe" / "tran" / tran_tag(proc, supply, temp) / term
             d.mkdir(parents=True, exist_ok=True)
             (d / "netlist.spice").write_text(chop_netlist(term, tran=m.CHOP_TRAN_DEFAULT))
-            req = build_tran_request(term, proc, supply, temp, args.n, proc_seed(args.seed, proc), 0)
+            req = build_tran_request(term, proc, supply, temp, args.n, args.seed, 0)
             req["backend"] = "local"
             req.pop("batch", None)
         (d / "request.json").write_text(json.dumps(req, indent=2) + "\n")
@@ -457,7 +461,8 @@ def cmd_probe(args):
 # ---------------------------------------------------------------------------------------------
 
 def load_dc(run_dir):
-    return {ph: {t: m.load_term(run_dir / "dc" / f"phase-{ph}", t) for t in TERMS} for ph in PHASES}
+    return {ph: {t: m.load_term(run_dir / "dc" / f"phase-{ph}", t, merged=dc_units(run_dir, ph, t) == [None]) for t in TERMS}
+            for ph in PHASES}
 
 
 def _nominal_of(ent):
@@ -657,7 +662,7 @@ def load_draws(run_dir):
     tran = {(proc, supply, temp): {sample: {rndseed, sent: (s0, s1)}}}.  A sample without both sentinels is absent."""
     dc = {ph: {} for ph in PHASES}
     for ph in PHASES:
-        for pr in m.PROCS:
+        for pr in dc_units(run_dir, ph, "amp"):
             for (proc, supply, _t, sid), (seed, v) in _corner_draws(dc_dir(run_dir, ph, "amp", pr) / "report.json").items():
                 sent = {t: tuple(v.get(f"{s}_{m.tagT(t)}") for s in SENTINELS) for t in m.TEMPS}
                 if all(x is not None for pair in sent.values() for x in pair):
@@ -688,7 +693,7 @@ def draw_identity(dc, tran, base_seed):
     for k in shared:
         d = max(_dv(a[k]["sent"][t], b[k]["sent"][t]) for t in m.TEMPS)
         worst = max(worst, d)
-        want = proc_seed(base_seed, k[0]) + k[2]
+        want = base_seed + k[2]
         if d > SENT_TOL_V or not a[k]["rndseed"] == b[k]["rndseed"] == want:
             bad.append(f"{k[0]}_{k[1]:.2f}V mc{k[2]}")
     dc_res = {"n_pairs_checked": len(shared), "max_sentinel_diff_V": worst if shared else None, "mismatches": bad,
@@ -701,7 +706,7 @@ def draw_identity(dc, tran, base_seed):
             k = (proc, supply, sid)
             if k not in a or k not in b or t not in m.TEMPS:
                 continue
-            want = proc_seed(base_seed, proc) + sid
+            want = base_seed + sid
             da, db = _dv(tr["sent"], a[k]["sent"][t]), _dv(tr["sent"], b[k]["sent"][t])
             others = [_dv(tr["sent"], v["sent"][t]) for kk, v in a.items() if kk[:2] == k[:2] and kk[2] != sid]
             sep = min(others, default=None)
@@ -765,8 +770,8 @@ def render_matched(rec):
     c, ident = rec["matched"], rec["draw_identity"]
     d = ident["dc_phases"]
     L = ["## Same-draw identity (measured)", "",
-         f"Every request pins `seed_mode: sequential`: sample i of process section k runs with `.options seed=` {rec['seed']} + {SEED_PROC_STRIDE}*k + i "
-         f"(k = index in {'/'.join(m.PROCS)}), at every supply corner and in both analysis modes. The seed alone is not the evidence. "
+         f"Every request pins `seed_mode: sequential`: sample i runs with `.options seed=` {rec['seed']} + i "
+         "at every process/supply corner and in both analysis modes. The seed alone is not the evidence. "
          "Every chop deck carries two isolated mismatch sentinel transistors (diode-connected nfet on an ideal 1 uA, expanded before and after "
          f"the circuit), and their voltages are read back from every fleet sample. Tolerance {ident['tolerance_V'] * 1e6:g} uV.", "",
          f"- DC phase A vs B: {d['n_pairs_checked']} (corner, sample) pairs checked at -40/27/125 C, largest sentinel difference "
@@ -844,7 +849,7 @@ def render_md(rec):
          f"- **Variant `{VARIANT}`** (a rewrite of the generated deck only): {m.VARIANT_DESC[VARIANT]}",
          f"- **Method -- static**: per mismatch sample, BOTH chop phases solved as DC temperature sweeps on the same physical draw (phase A/B decks differ only in the four chopper control literals; two klt requests sharing corners/seed/N re-draw the same devices per sample index -- {'`seed_mode: sequential`, verified by the sentinel readings below' if rec.get('seed_mode') else "klt derives the sample seed from the corner index, the property the #105 campaign's per-process-section split already relies on"}). Each phase guard-checked on its own (the #105 guard set); only complete, fully valid pairs averaged; the pair average vs the variant's own phase-averaged nominal at the same PVT; referred to the input through G = dPTAT/dVos = {DR007_SENSITIVITY:g} V/V (DR-007's (R2+R2TRIM)/R1 = {DR007_SENSITIVITY:g}; the chopper adds no device in the R1/R2 path, so the unchopped figure applies to the chopped deck too).",
          f"- **Method -- clocked**: real make-before-break chopping clock ({m.CHOP_TRAN_DEFAULT['period_s'] * 1e3:g} ms period = {1 / m.CHOP_TRAN_DEFAULT['period_s'] / 1e3:g} kHz, {m.CHOP_TRAN_DEFAULT['duty']:.2f} duty overlap so a chopper gate is never floating, {m.CHOP_TRAN_DEFAULT['rise_s'] * 1e6:g} us edges, control swing 0/{m.CHOP_VHI:g} V); settle {m.CHOP_TRAN_DEFAULT['settle_s'] * 1e3:g} ms ({round(m.CHOP_TRAN_DEFAULT['settle_s'] / m.CHOP_TRAN_DEFAULT['period_s'])} cycles), average over {m.CHOP_TRAN_DEFAULT['ncycles_avg']} integer cycles; PTAT/CTAT peak-to-peak ripple reported separately from the input-referred cycle-average residual; the residual is vs the no-mismatch transient at the same PVT, through the same G.",
-         f"- **PVT + MC**: static: process tt/ss/ff/sf/fs (`_mm`) x 2.97/3.30/3.63 V = 15 corners, temperature swept -40..125 C in-process, evaluated at -40/27/125 C, `vary: mismatch`, **N = {N} per corner per phase** (200 draws per corner, paired), seed {rec['seed']} (phase A and B share it; process section k uses seed + {f'{SEED_PROC_STRIDE}*k, sample i adds i' if rec.get('seed_mode') else 'k'}). Clocked: the small corner set below, **N = {rec['n_tran']}** samples per point.",
+         f"- **PVT + MC**: static: process tt/ss/ff/sf/fs (`_mm`) x 2.97/3.30/3.63 V = 15 corners, temperature swept -40..125 C in-process, evaluated at -40/27/125 C, `vary: mismatch`, **N = {N} per corner per phase** (200 draws per corner, paired), seed {rec['seed']} (phase A and B share it; {'sample i runs with rndseed seed + i at every corner' if rec.get('seed_mode') else 'process section k uses seed + k'}). Clocked: the small corner set below, **N = {rec['n_tran']}** samples per point.",
          "- **Statistical convention**: the residual is reported as sample mean (a systematic offset stays visible), sample sd (1 sigma -- the quantity DR-007's 0.05 mV assumption is about), 3 sigma and max |.|, input-referred, per corner and temperature.",
          *render_prov_lines(rec),
          f"- **Repo state**: run `{rec['git']['sha']}` (working tree clean at run time); graded at `{rec['graded_at_git']['sha']}` (working tree {'DIRTY' if rec['graded_at_git']['dirty'] else 'clean'})", ""]
@@ -1000,7 +1005,7 @@ def missing_units(ents, tran_raw):
                 if ents[ph][t]["report"] is None:
                     out.append(f"{ph}/{t}")
             else:
-                out += [f"{ph}/{t}/{pr}" for pr in m.PROCS if pr in (ents[ph][t].get("missing_procs") or [])]
+                out += [f"{ph}/{t}/{pr}" for pr in (ents[ph][t].get("missing_procs") or [])]
                 if ents[ph][t]["report"] is None and not ents[ph][t].get("missing_procs"):
                     out.append(f"{ph}/{t}")
     for pt, d in sorted(tran_raw.items()):
@@ -1170,8 +1175,7 @@ def cmd_record(args):
     cdir.mkdir(parents=True)
     for ph in PHASES:
         for t in TERMS:
-            for pr, d in ([(None, run_dir / "dc" / f"phase-{ph}" / t)] if t == "nominal"
-                          else [(p, run_dir / "dc" / f"phase-{ph}" / t / p) for p in m.PROCS]):
+            for pr, d in [(p, dc_dir(run_dir, ph, t, p)) for p in dc_units(run_dir, ph, t)]:
                 if (d / "netlist.spice").is_file():
                     tag = t if pr is None else f"{t}.{pr}"
                     (snap / f"phase-{ph}-{tag}.spice").write_text(sim_common.scrub((d / "netlist.spice").read_text(), run_dir, REPO_ROOT))
