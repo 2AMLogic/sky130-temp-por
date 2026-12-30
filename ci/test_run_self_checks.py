@@ -47,9 +47,12 @@ jobs:
 """
 
 
+HEAD = "jobs:\n  check:\n    steps:\n"
+
+
 def parse(items):
     """Steps of a workflow whose `steps:` list is `items`."""
-    return list(steps("    steps:\n" + items))
+    return list(steps(HEAD + items))
 
 
 class Steps(unittest.TestCase):
@@ -126,7 +129,7 @@ class Steps(unittest.TestCase):
     def test_baseline_extends_the_last_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             workflow = Path(tmp) / "self-checks.yml"
-            workflow.write_text("    steps:\n      - run: |\n"
+            workflow.write_text(HEAD + "      - run: |\n"
                                 "          check_records_append_only.py\n")
             with mock.patch.object(run_self_checks, "WORKFLOW", workflow), \
                     mock.patch.object(run_self_checks, "local_baseline",
@@ -139,15 +142,67 @@ class Steps(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][-1],
                          "check_records_append_only.py --baseline abc123")
 
-    def assert_main_rejects(self, items):
+    def run_main(self, text):
+        """Exit status of main() on `text`, and the scripts it would run."""
         with tempfile.TemporaryDirectory() as tmp:
             workflow = Path(tmp) / "self-checks.yml"
-            workflow.write_text("    steps:\n" + items)
+            workflow.write_text(text)
             with mock.patch.object(run_self_checks, "WORKFLOW", workflow), \
                     mock.patch.object(subprocess, "run") as run, \
+                    contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(run_self_checks.main(), 2)
-        run.assert_not_called()
+                run.return_value.returncode = 0
+                status = run_self_checks.main()
+        return status, [c.args[0][-1] for c in run.call_args_list]
+
+    def assert_main_rejects(self, items, head=HEAD):
+        self.assertEqual(self.run_main(head + items), (2, []))
+
+    def test_every_job_is_read_or_rejected(self):
+        first = HEAD + "      - run: exit 0\n  other:\n"
+        second = "      - run: exit 1\n"
+        self.assertEqual(list(steps(first + "    steps:\n" + second)),
+                         [("(unnamed)", "exit 0"), ("(unnamed)", "exit 1")])
+        for key in ('    "steps":\n', "    steps :\n", "    'steps':\n",
+                    "    ? steps\n    :\n"):
+            with self.subTest(key=key):
+                self.assert_main_rejects(key + second, head=first)
+        for job in ('  "b":\n    steps:\n' + second,
+                    "  b: {steps: [{run: exit 1}]}\n",
+                    "  b:\n    runs-on: x\n"):
+            with self.subTest(job=job):
+                self.assert_main_rejects(job, head=HEAD + "      - run: exit 0\n")
+
+    def test_steps_text_outside_a_job_list_is_not_a_list(self):
+        workflow = (
+            "env:\n  SUMMARY: |\n    steps: package validation\n"
+            "jobs:\n  check:\n"
+            "    env:\n      SUMMARY: |\n        steps: package validation\n"
+            "    needs:\n    - a\n"
+            "    steps:\n      - run: echo a\n"
+            "  reused:\n    uses: ./x.yml\n")
+        self.assertEqual(list(steps(workflow)), [("(unnamed)", "echo a")])
+
+    def test_list_aligned_with_its_key(self):
+        workflow = ("    - run: |\n        echo a\n"
+                    "    - run: exit 0\n"
+                    "    timeout-minutes: 5\n")
+        self.assertEqual(parse(workflow), [
+            ("(unnamed)", "echo a\n"), ("(unnamed)", "exit 0")])
+        self.assert_main_rejects("    - run: |\n          echo a\n    exit 1\n")
+
+    def test_guarded_step_text_is_not_validated(self):
+        for value in ("'echo skipped'", "echo a: b", ">\n          echo a",
+                      "echo a\n          && exit 1",
+                      "\n          |\n            exit 1"):
+            guard = "if: github.event_name == 'push'"
+            for first, second in ((guard, f"run: {value}"),
+                                  (f"run: {value}", guard)):
+                with self.subTest(value=value, first=first):
+                    self.assertEqual(self.run_main(
+                        f"{HEAD}      - run: exit 0\n"
+                        f"      - {first}\n        {second}\n"),
+                        (0, ["exit 0"]))
 
     def test_partial_dedent_is_rejected(self):
         for stray in ("       exit 1\n", "     exit 1\n",
