@@ -80,12 +80,12 @@ TERMS = ["nominal", "none", "amp"]  # amp = amplifier group live: input pair + m
 DEFAULT_N = 100
 DEFAULT_SEED = 20261121
 N_TRAN = 8
-# tt/3.30 V + the worst point OBSERVED by the committed static record 20261121-111224-58a328f9
-# (fs / 2.97 V / -40 C, sample sd 1.31744 mV); the #105 historical ss/3.63 V point is not the worst here.
-TRAN_PTS_DEFAULT = [("tt", 3.30, 27), ("fs", 2.97, -40)]
+# tt/3.30 V, the worst point of the November record 20261121-111224-58a328f9 (fs / 2.97 V / -40 C), and the worst static
+# point OBSERVED on the current circuit by 20261230-043120-cda644eb (sf / 3.30 V / -40 C, sample sd 1.135 mV).
+TRAN_PTS_DEFAULT = [("tt", 3.30, 27), ("fs", 2.97, -40), ("sf", 3.30, -40)]
 TRAN_TIMEOUT = 3000
 
-PREDECESSOR = "20261121-111224-58a328f9"  # the record this campaign re-runs on the current circuit (issue #865)
+PREDECESSOR = "20261230-043120-cda644eb"  # the partial record this campaign completes (issue #865; same circuit)
 # Draw identity across analysis modes (issue #865).  Every request pins `seed_mode: sequential`, so klt writes
 # `.options seed=<proc_seed + sample_index>` regardless of the corner's position in the request (the DC requests
 # have three supply corners, a transient request has one).  The same integer alone does not show that two decks
@@ -805,6 +805,17 @@ def render_matched(rec):
         sep = p["min_separation_V"]
         L.append(f"| {k} | {len(rows)} | {sds} | {da:.3g} / {db:.3g} | {f3(None if sep is None else sep * 1e3)} | "
                  f"**{'established' if p['established'] else 'NOT established'}** |")
+    L += ["", "Mapping: DC sample i at a corner index (process/supply) and clocked sample i at its single-corner point both carry rndseed "
+          f"{rec['seed']} + i; the corner index does not enter it. Mismatch devices are expanded in deck order: sentinel 0, the circuit instances, "
+          "sentinel 1, identically for DC phase A, phase B and the transient (compare the deck snapshots). Every sample's rndseed and both "
+          "sentinel readings are in `samples-draws.csv`. The 100 uV tolerance bounds solver noise, not device parameters: two isolated devices "
+          "fingerprint the random stream and cannot show that each individual device drew the same value.", "",
+          "| point | requests and deck snapshots (under `netlist-snapshots/" + rec["record_id"] + "/`) |", "|---|---|"]
+    for k, p in c["points"].items():
+        proc, supply, temp = k.split("_")
+        tag = tran_tag(proc, float(supply.rstrip("V")), float(temp.rstrip("C")))
+        L.append(f"| {k} | DC `phase-a-amp`, `phase-b-amp`, `phase-a-nominal`, `phase-b-nominal` (`.request.json` / `.spice`); "
+                 f"clocked `tran-{tag}-amp`, `tran-{tag}-nominal` |")
     L += ["", "## Static vs clocked on the matched samples (input-referred mV)", "",
           f"G = {rec['sensitivity_v_per_v']:g} V/V. Static = two-phase DC average; clocked = cycle average; each vs its own no-mismatch reference.", "",
           "| point | matched / requested clocked | static pairs valid / requested | clocked valid / requested | static mean | static sd | clocked mean | clocked sd | sd of (clocked - static) | full-n static sd at this PVT |",
@@ -862,7 +873,7 @@ def render_md(rec):
     N = rec["n_per_corner"]
     L = [f"# Record {rid}", "",
          f"- **Record ID**: {rid}",
-         *([f"- **Predecessor**: `{rec['supersedes']}` (same experiment, earlier circuit; left intact)",
+         *([f"- **Predecessor**: `{rec['supersedes']}` (same experiment and circuit, one required clocked point NOT-RUN; left intact, as is `20261121-111224-58a328f9` on the earlier circuit)",
             f"- **Circuit**: source revision `{rec['git']['sha']}`; `bias_core` XRT `L={', '.join(rec['xrt_l'])}` in every submitted deck"]
            if rec.get("matched") else []),
          f"- **Experiment**: `{SLUG}` -- chopped-amplifier residual input offset of the `{VARIANT}` temp_core deck (issue #{rec.get('issue', 461)}{', part a of #456' if rec.get('issue', 461) == 461 else ''}; measures the DR-007 item 1 assumption)",

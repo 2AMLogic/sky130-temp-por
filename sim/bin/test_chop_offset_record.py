@@ -525,9 +525,10 @@ class Defaults(unittest.TestCase):
     def test_default_clocked_points_include_observed_worst_static_point(self):
         self.assertIn(("fs", 2.97, -40), rco.TRAN_PTS_DEFAULT)
         self.assertIn(("tt", 3.30, 27), rco.TRAN_PTS_DEFAULT)
+        self.assertIn(("sf", 3.30, -40), rco.TRAN_PTS_DEFAULT)
 
     def test_committed_record_worst_point_is_the_default(self):
-        rec = next((REPO_ROOT / "sim/temp-core-chop-offset/records").glob("*.json"))
+        rec = max((REPO_ROOT / "sim/temp-core-chop-offset/records").glob("*.json"))  # newest: ids are timestamps
         w = json.loads(rec.read_text())["headline_static"]["worst_sd"]
         proc, supply = w["corner"].rstrip("V").split("_")
         self.assertIn((proc, float(supply), w["T"]), rco.TRAN_PTS_DEFAULT)
