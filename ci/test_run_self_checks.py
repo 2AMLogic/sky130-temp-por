@@ -47,6 +47,11 @@ jobs:
 """
 
 
+def parse(items):
+    """Steps of a workflow whose `steps:` list is `items`."""
+    return list(steps("    steps:\n" + items))
+
+
 class Steps(unittest.TestCase):
     def test_block_scripts_keep_yaml_text(self):
         self.assertEqual(list(steps(WORKFLOW)), [
@@ -81,7 +86,7 @@ class Steps(unittest.TestCase):
             "      - if: always()\n"
             "        run: echo skipped\n"
         )
-        self.assertEqual(list(steps(workflow)), [
+        self.assertEqual(parse(workflow), [
             ("Check config", "cat <<'CONFIG'\nif: enabled\n"
                              "- if: enabled\nCONFIG\nexit 1\n"),
             ("nested keys", "echo other"),
@@ -91,18 +96,18 @@ class Steps(unittest.TestCase):
         for header, script in (("|", "true\\\n"), ("|-", "true\\")):
             with self.subTest(header=header):
                 workflow = f"      - run: {header}\n          true\\\n\n"
-                self.assertEqual(list(steps(workflow)), [("(unnamed)", script)])
+                self.assertEqual(parse(workflow), [("(unnamed)", script)])
 
     def test_final_newline_needs_a_line_break_in_the_file(self):
         for header in ("|", "|-"):
             with self.subTest(header=header):
                 workflow = f"      - run: {header}\n          true\\"
-                self.assertEqual(list(steps(workflow)),
+                self.assertEqual(parse(workflow),
                                  [("(unnamed)", "true\\")])
 
     def test_break_before_the_next_step_is_kept(self):
         workflow = "      - run: |\n          echo a\n      - run: echo b\n"
-        self.assertEqual(list(steps(workflow)), [
+        self.assertEqual(parse(workflow), [
             ("(unnamed)", "echo a\n"), ("(unnamed)", "echo b")])
 
     def test_tab_line_sets_the_indentation(self):
@@ -110,18 +115,18 @@ class Steps(unittest.TestCase):
                     "          \t\n"
                     "            echo running\n"
                     "          exit 1\n")
-        self.assertEqual(list(steps(workflow)), [
+        self.assertEqual(parse(workflow), [
             ("(unnamed)", "\t\n  echo running\nexit 1\n")])
 
     def test_over_indented_leading_blank_line_is_rejected(self):
         workflow = "      - run: |\n            \n          echo a\n"
         with self.assertRaises(ValueError):
-            list(steps(workflow))
+            parse(workflow)
 
     def test_baseline_extends_the_last_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             workflow = Path(tmp) / "self-checks.yml"
-            workflow.write_text("      - run: |\n"
+            workflow.write_text("    steps:\n      - run: |\n"
                                 "          check_records_append_only.py\n")
             with mock.patch.object(run_self_checks, "WORKFLOW", workflow), \
                     mock.patch.object(run_self_checks, "local_baseline",
@@ -134,10 +139,55 @@ class Steps(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][-1],
                          "check_records_append_only.py --baseline abc123")
 
+    def assert_main_rejects(self, items):
+        with tempfile.TemporaryDirectory() as tmp:
+            workflow = Path(tmp) / "self-checks.yml"
+            workflow.write_text("    steps:\n" + items)
+            with mock.patch.object(run_self_checks, "WORKFLOW", workflow), \
+                    mock.patch.object(subprocess, "run") as run, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(run_self_checks.main(), 2)
+        run.assert_not_called()
+
+    def test_partial_dedent_is_rejected(self):
+        for stray in ("       exit 1\n", "     exit 1\n",
+                      "    exit 1\n", "exit 1\n",
+                      "      # note\n           exit 1\n"):
+            with self.subTest(stray=stray):
+                self.assert_main_rejects(
+                    "      - name: Check\n        run: |\n"
+                    "            echo running\n" + stray)
+
+    def test_sibling_keys_and_comments_end_a_block(self):
+        self.assertEqual(parse("      - run: |\n            echo a\n"
+                               "          # note\n        env:\n          A: b\n"),
+                         [("(unnamed)", "echo a\n")])
+
+    def test_only_spaces_and_tabs_are_trimmed_from_a_command(self):
+        self.assertEqual(parse("      - run: test x = x\u00a0 \t\n"),
+                         [("(unnamed)", "test x = x\u00a0")])
+
+    def test_values_that_yaml_would_rewrite_are_rejected(self):
+        for value in ("\n          |\n            exit 1",  # header below key
+                      "\n          exit 1",
+                      "echo a\n          && exit 1",       # folded
+                      '"exit 1"', "echo 'a #b'", "echo a: b"):
+            with self.subTest(value=value):
+                self.assert_main_rejects(
+                    f"      - name: Check\n        run: {value}\n")
+
+    def test_unrecognized_step_lines_are_rejected(self):
+        for items in ("      - name: a\n          run: exit 1\n",
+                      "      - name: no command\n",
+                      "      - run: echo a\n        run: exit 1\n",
+                      "      - {run: exit 1}\n"):
+            with self.subTest(items=items):
+                self.assert_main_rejects(items)
+
     def test_unsupported_block_headers_are_rejected(self):
         for header in (">", ">-", "|+", "|2", "| # note"):
             with self.subTest(header=header), self.assertRaises(ValueError):
-                list(steps(f"      - run: {header}\n          echo a\n"))
+                parse(f"      - run: {header}\n          echo a\n")
 
 
 if __name__ == "__main__":
