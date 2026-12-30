@@ -389,7 +389,7 @@ def measurements():
     return ms
 
 
-def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_wait_s=0):
+def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_wait_s=0, seed_mode=None):
     procs, supplies = corners or (PROCS, SUPPLIES)
     mm = term != "nominal"
     return sim_common.base_request(
@@ -401,7 +401,7 @@ def build_request(term, backend, n, seed, corners=None, timeout=1800, capacity_w
         timeout,
         capacity_wait_s=capacity_wait_s,
         waveforms=False,
-        monte_carlo={"n": n, "seed": seed, "vary": "mismatch"} if mm else None,
+        monte_carlo={"n": n, "seed": seed, "vary": "mismatch", **({"seed_mode": seed_mode} if seed_mode else {})} if mm else None,
     )
 
 
