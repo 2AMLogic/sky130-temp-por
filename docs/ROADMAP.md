@@ -40,8 +40,9 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 
 - **Spec.** Two records are ratified: DR-003 (operating temperature and
   supply, in [`spec/target-spec.md`](../spec/target-spec.md)) and DR-004 (POR
-  thresholds, hysteresis and supply ramp; it releases no numeric limit).
-  DR-001, DR-002 and DR-005 to DR-010 are `proposed`
+  hysteresis only; it releases no numeric limit, and its POR-threshold and
+  supply-ramp recommendations remain `proposed`).
+  DR-001, DR-002 and DR-005 to DR-013 are `proposed`
   ([`spec/README.md`](../spec/README.md)); six target rows are still `[TBD]`
   in the README. DR-006 releases no Iq limit; DR-010 records the operator
   ruling of 2026-12-06 on the por-iq condition and the temp-iq definition

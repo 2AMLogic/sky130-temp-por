@@ -1,17 +1,15 @@
 # DR-004: Recommended sky130 VPOR↑/VPOR↓, hysteresis and supply-ramp rows (from committed #98/#102 evidence)
 
-- **Status**: ratified (two-key path, issue #137) — **scoped**: the
-  recommendations stand (§2a, §3a and §3b evidence and construction corrected
-  after EE review, 2026-12-29). README.md rows "POR thresholds" and
-  "POR hysteresis" carry the §2a / §3a corner envelopes marked "provisional,
-  corner-only"; the numeric bounds and the hysteresis ceiling stay `[TBD-2]`
-  / `[TBD-3]`, and "Supply-ramp coverage" stays a structural requirement with
-  no numeric ramp-rate envelope. **No numeric limit is released**, so those
-  three rows remain `not ratified` and none moves to `spec/target-spec.md`.
-  Evidence published after this record's date is disclosed in "Evidence
-  since 2026-10-09" below. Awards no T1 tier and relaxes nothing.
-  Merging this PR ratifies this record, once the independent EE and market
-  keys have both approved its current head.
+- **Status**: ratified (two-key path, issue #137) — **scoped to POR hysteresis
+  only**. Ratified: the §3 disposition. README.md row "POR hysteresis" carries
+  the §3a corner envelope marked "provisional, corner-only", and the floor and
+  ceiling stay `[TBD-3]`. **No numeric limit is released.** **Not submitted for
+  ratification, and still `proposed` recommendations:** §2 (POR thresholds,
+  `[TBD-2]`) and "Supply-ramp coverage". Their README rows are unchanged; see
+  "Ratification scope" below. Evidence published after this record's date is
+  disclosed in "Evidence since 2026-10-09". Awards no T1 tier and relaxes
+  nothing. Merging this PR ratifies the scoped part, once the independent EE
+  and market keys have both approved its current head.
 - **Date**: 2026-10-09
 - **Decided by**: Loom Builder agent, issue #123
 
@@ -51,11 +49,29 @@ sky130 record. No gf180-temp-por number is used. (DR-003 mentions gf180's
 
 ## Decision
 
+### Ratification scope (2026-12-31)
+
+The market-key review of this record (PR #858, head `8db1b9d1`) found the
+three-row submission uncompetitive. It asked for a release yield required at
+2.97 V with threshold bounds that support it, and for a ramp interval over
+which the assembled block releases reset. Neither exists: no yield requirement
+is set, and no ramp rate grid of the current circuit is cited here. The
+submission is therefore narrowed rather than any limit being relaxed:
+
+- **Ratified:** §3 (POR hysteresis), a provisional envelope with no limit.
+- **Not submitted:** §2 (POR thresholds). Reopens when a release yield at
+  2.97 V is set and mismatch-inclusive bounds are shown to meet it.
+- **Not submitted:** "Supply-ramp coverage". Reopens when a ramp rate grid of
+  the current `temp_por_top` supports an interval.
+
+The text of §2 and the ramp section is kept as recommendation and evidence.
+Ratification of this record does not extend to it.
+
 **Recommend the following.** "Corner" is the binding PVT corner of the cited
 extremum. The statistical basis of every number is **PVT-corner extremes only,
 no mismatch Monte Carlo** (the #102 README says so explicitly).
 
-### Row 2 (README "POR thresholds VPOR↑ / VPOR↓", `[TBD-2]`): split
+### POR thresholds VPOR↑ / VPOR↓ (`[TBD-2]`): split — `proposed`, not submitted
 
 **2a. Recommend recording a provisional corner envelope** (real-bias-core is
 the binding variant, because it is the block that ships; ideal-bias is
@@ -109,10 +125,10 @@ since noted on the item:
 4. Post-layout parasitics (no layout exists), and sweep rates other than
    100/50 V/s. **Partly filled since:** comparator post-layout runs exist for
    the older `bias_core` ("Evidence since 2026-10-09" item 1).
-5. The as-drawn assembled-block threshold/behavior (see row 8): #102 measured
+5. The as-drawn assembled-block threshold/behavior (see "Supply-ramp coverage"): #102 measured
    `por_comparator` in isolation, not inside `temp_por_top`.
 
-### Row 3 (README "POR hysteresis", `[TBD-3]`): floor candidate, ceiling TBD
+### POR hysteresis (`[TBD-3]`): floor candidate, ceiling TBD
 
 **3a. Corner envelope** (hysteresis = VPOR↑ - VPOR↓ at the same corner;
 primary 100 V/s sweep rate, PVT or passive-skew corners, no mismatch):
@@ -158,7 +174,7 @@ ceiling that keeps reset asserting above the digital minimum is VPOR↑,min -
 record `...032201-1de4b460-real-bias-core`, corner-only, schematic).
 No committed record supplies `por-digital-min-vdd`.
 
-### Row 8 (README "Supply-ramp coverage"): HOLD structural, numeric envelope `[TBD]`
+### Supply-ramp coverage: HOLD structural, numeric envelope `[TBD]` — `proposed`, not submitted
 
 Recommend: keep the row as a structural requirement (constant-rate ramp sweep
 with half-rate quasi-staticity guard, per porting-plan §3.3) and ratify **no
@@ -201,18 +217,19 @@ rate; brown-out/dip behavior (porting-plan §3.4); rates outside 500 V/s to
 
 ## Spec lines affected
 
-README.md "Target specification" rows "POR thresholds VPOR↑ / VPOR↓"
-(`[TBD-2]`), "POR hysteresis" (`[TBD-3]`) and "Supply-ramp coverage" (`[TBD]`).
-Per the ratification (Status above), the edit is limited to annotating
-the "POR thresholds" and "POR hysteresis" rows with the 2a/3a corner envelopes
-marked "provisional, corner-only"; the numeric bounds and the ceiling stay
-`[TBD]`, and "Supply-ramp coverage" stays a structural requirement. Rows 1 and 6 (final per DR-003) are untouched.
+README.md "Target specification" row "POR hysteresis" (`[TBD-3]`) only: it is
+annotated with the §3a corner envelope marked "provisional, corner-only", and
+the floor and ceiling stay `[TBD-3]`. The rows "POR thresholds VPOR↑ / VPOR↓"
+(`[TBD-2]`) and "Supply-ramp coverage" are not edited, because those parts of
+this record are not submitted for ratification. The operating-temperature and
+supply rows (final per DR-003) are untouched.
 
 ## Consequences
 
-- Verification issues (#105, #106, #116, #117) get a cited corner envelope to
-  compare against, but still no ratified bound; they must report against the
-  envelope as "provisional".
+- Verification issues (#105, #106, #116, #117) get cited corner envelopes to
+  compare against, but still no ratified bound; they must report against them
+  as "provisional". The §2a threshold envelope is an unratified
+  recommendation.
 - The +253.8 mV margin is a corner number only; it must not be quoted as the
   design margin: mismatch Monte Carlo puts 265 of 15,000 nominal draws of
   VPOR↑ above 2.97 V ("Evidence since 2026-10-09" item 2).
@@ -240,6 +257,8 @@ Added by the ratification PR (issue #137); revised 2026-12-29 after EE key
 review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
 "Consequences" above. This section records what `main` gained after the record's date, so the
 "missing evidence" lists above are not read as current. The recommendation to keep the numeric bounds `[TBD]` stands.
+Items about thresholds and ramp coverage concern the parts not submitted for
+ratification.
 
 1. **Post-layout, `por_comparator` (issue #124,
    `layout/por_comparator/pex/README.md`).** Fills the post-layout half of
@@ -261,6 +280,12 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    100 V/s (the 50 V/s guard values are in §3a). The §2a and
    §3a schematic envelopes therefore do not bound post-layout values. Not modelled: lateral coupling and
    distributed RC. The block-level grid is #454.
+   A separate 15-corner run of the current circuit with **only `bias_core`
+   extracted**
+   (`20261124-031933-1df0a90f-real-bias-core-biaspex`, `por_comparator` still
+   schematic) gives, at 100 V/s, a maximum VPOR↑ of 2.7171 V and a minimum
+   hysteresis of 145.6 mV (sf, 125 °C), both just outside the §2a / §3a
+   schematic envelopes.
 2. **Mismatch Monte Carlo (issues #348 and #749,
    `manifests/yield/por-thresholds-vup-999676dc/README.md`).** Fills §2b
    item 1. 15,000 nominal local-mismatch draws of the real-bias-core
@@ -276,8 +301,8 @@ review, which also corrected sections 2a, 3a, 3b, "Spec lines affected" and
    record's §2b provisional reference, declares no target yield, and says
    its limit, sample size and control are to be revisited once this record
    is ratified; that revisit is follow-on work, not part of the ratification.
-3. **Historical as-drawn `temp_por_top` ramp grids (row 8).** "Row 8" above
-   says no usable as-drawn result exists. Records now exist under
+3. **Historical as-drawn `temp_por_top` ramp grids.** "Supply-ramp
+   coverage" above says no usable as-drawn result exists. Records now exist under
    `sim/supply-ramp-top/records/`: `20261010-015905-fbd6329` (klt `0.5.0`,
    ngspice-46, the `c6d73a35` PDK pin) and `20261220-131121-604b257d` (klt
    `0.10.0`, ngspice-47, the `f6eeac7d` pin, the same decks resubmitted),

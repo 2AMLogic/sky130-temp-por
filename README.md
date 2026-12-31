@@ -75,20 +75,20 @@ The supply value follows [DR-001](spec/decision-records/DR-001-supply-flavor.md)
 which is itself still `proposed`; DR-003 is what ratifies the supply row.
 DR-001 and DR-002 remain `proposed`.
 [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md)
-is ratified (issue #137) and records provisional, corner-only envelopes on the
-POR-threshold and POR-hysteresis rows; it releases no numeric limit, so those
-two rows and Supply-ramp coverage stay `not ratified` below.
+is ratified (issue #137) for POR hysteresis only: a provisional, corner-only
+envelope with no numeric limit, so that row stays `not ratified` below. Its
+POR-threshold and supply-ramp recommendations remain `proposed`.
 
 | Parameter | Target | Stretch | Status |
 |---|---|---|---|
 | Operating temperature | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Temperature error, untrimmed | [TBD-1] | [TBD-1] | not ratified |
 | Sensor output | [TBD] (draft: analog PTAT + CTAT pads) | [TBD] (draft: digital out via SAR pairing) | not ratified |
-| POR thresholds VPOR↑ / VPOR↓ | [TBD-2] — numeric bound not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §2a (schematic, real-bias-core, current `bias_core`, 15 MOS x temperature corners at the primary 100 V/s rate, record `20261124-032201-1de4b460-real-bias-core`; excludes the 50 V/s guard, mismatch, passive skew and post-layout): VPOR↑ 2.6928–2.7162 V, VPOR↓ 2.5372–2.5598 V | — | not ratified (DR-004 §2a envelope recorded, provisional) |
-| POR hysteresis | [TBD-3] — floor and ceiling not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §3a: 146.1–156.9 mV (schematic, real-bias-core, current `bias_core`, 15 MOS x temperature corners at the primary 100 V/s rate; excludes the 50 V/s guard, mismatch, passive skew and post-layout). At 100 V/s, older-`bias_core` sweeps reach 158.1 mV (schematic passive skew) and the lowest corner value in any variant is 139.7 mV schematic (ideal-bias), 138.0 mV post-layout. The 50 V/s guard goes lower: 140.95 mV (current real-bias), 137.44 mV (ideal-bias), 136.01 mV (ideal-bias, post-layout). Nominal mismatch draws (15,000, current real-bias, 100 V/s) span 126.73–178.91 mV | — | not ratified (DR-004 §3a envelope recorded, provisional) |
+| POR thresholds VPOR↑ / VPOR↓ | [TBD-2] (re-derive against sky130 models) | — | not ratified |
+| POR hysteresis | [TBD-3] — floor and ceiling not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §3a: 146.1–156.9 mV (schematic, real-bias-core, current `bias_core`, 15 MOS x temperature corners at the primary 100 V/s rate; excludes the 50 V/s guard, mismatch, passive skew and post-layout). At 100 V/s, older-`bias_core` sweeps reach 158.1 mV (schematic passive skew) and the lowest corner value in any variant is 139.7 mV schematic (ideal-bias), 138.0 mV post-layout. The 50 V/s guard goes lower: 140.95 mV (current real-bias), 137.44 mV (ideal-bias), 136.01 mV (ideal-bias, post-layout). With only `bias_core` extracted (current circuit, 100 V/s) the minimum is 145.6 mV. Nominal mismatch draws (15,000, current real-bias, 100 V/s) span 126.73–178.91 mV | — | not ratified (DR-004 §3a envelope recorded, provisional) |
 | Supply | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Iq (block total) | [TBD-4] por-iq / [TBD-5] temp-iq / [TBD-6] iq-total | [TBD-4..6] | not ratified |
-| Supply-ramp coverage | [TBD] (draft: ramp-rate sweep in the POR testbench matrix) | — | not ratified (DR-004: structural requirement only, no numeric ramp-rate envelope) |
+| Supply-ramp coverage | [TBD] (draft: ramp-rate sweep in the POR testbench matrix) | — | not ratified |
 
 Port parity note: the targets deliberately mirror `gf180-temp-por`'s ratified
 spec where a target is device-independent. Where sky130's devices make a
