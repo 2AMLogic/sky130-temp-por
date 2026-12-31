@@ -25,8 +25,9 @@ compares MOS flavour since the 5 V devices' `hvi` marker was drawn in #467. Item
 (structural power delivery) is `met`: [`erc.json`](layout/temp_por_top/erc.json)
 is clean against the block-specific supply spec (#260). Items 5 to 8 are unmet.
 `spec/` is partially ratified: DR-003 finalized the operating-temperature
-and supply rows through the two-key process (their values are in
-`spec/target-spec.md`), while the remaining target rows
+and supply rows through the two-key process, and DR-005 the Sensor-output
+row's Target column (issue #137); those values are in `spec/target-spec.md`,
+while the remaining target rows
 are still explicit placeholders (`spec/README.md`,
 `spec/decision-records/`, `ratification/`). See "Target specification"
 below for the maturity-ladder detail. sky130 is fully supported by the
@@ -61,15 +62,18 @@ be re-derived against sky130 models, and supply-ramp-rate coverage belongs in
 the testbench matrix from the start — a POR that is only ever simulated with
 one ramp rate has not been verified at all.
 
-## Target specification (partially ratified — DR-003, issue #78; remaining rows TBD)
+## Target specification (partially ratified — DR-003, issue #78, and DR-005, issue #137; remaining rows TBD)
 
 Ratified by [DR-003](spec/decision-records/DR-003-ratify-target-spec-recommendation.md)
 through the two-key path, per the operator ruling of 2026-10-02 on issue #31:
-**only** the operating-temperature and supply rows are final, and their values live
+the operating-temperature and supply rows are final, and their values live
 in [`spec/target-spec.md`](spec/target-spec.md)
 ([DR-008](spec/decision-records/DR-008-relocate-ratified-target-spec-rows.md)).
-Every other row
-is an explicit placeholder (`[TBD-n]`, numbering per DR-003) until measured;
+[DR-005](spec/decision-records/DR-005-temp-buffer-scope-and-load-assumption.md)
+is ratified through the same path (issue #137): the Sensor-output row's Target
+column is final and lives in the same file (no CTAT load requirement, no
+accuracy limit); its Stretch column is not. Every other row is an
+explicit placeholder (`[TBD-n]`, numbering per DR-003) until measured;
 no T1 tier is awarded and no draft number below is a ratified target.
 The supply value follows [DR-001](spec/decision-records/DR-001-supply-flavor.md),
 which is itself still `proposed`; DR-003 is what ratifies the supply row.
@@ -83,7 +87,7 @@ POR-threshold and supply-ramp recommendations remain `proposed`.
 |---|---|---|---|
 | Operating temperature | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
 | Temperature error, untrimmed | [TBD-1] | [TBD-1] | not ratified |
-| Sensor output | [TBD] (draft: analog PTAT + CTAT pads) | [TBD] (draft: digital out via SAR pairing) | not ratified |
+| Sensor output | see [`spec/target-spec.md`](spec/target-spec.md) ([DR-005](spec/decision-records/DR-005-temp-buffer-scope-and-load-assumption.md); no CTAT load requirement is set, and loading CTAT also shifts PTAT: −0.72 % at 100 MΩ on CTAT). Observed PTAT loading cost, nominal corner only (tt / 27 °C / 3.3 V), not an accuracy limit: −0.318 % at 1 GΩ on PTAT (about 0.95 K at 300 K before trim), −0.389 % at 1 GΩ on both pads (`sim/temp-core-pad-load/records/20261203-211141-df3355b8`) | [TBD] (draft: digital out via SAR pairing; out of wave 1) | Target ratified (DR-005); stretch not ratified |
 | POR thresholds VPOR↑ / VPOR↓ | [TBD-2] (re-derive against sky130 models) | — | not ratified |
 | POR hysteresis | [TBD-3] — floor and ceiling not ratified. Provisional, corner-only envelope per [DR-004](spec/decision-records/DR-004-por-threshold-hysteresis-ramp-recommendation.md) §3a: 146.1–156.9 mV (schematic, real-bias-core, current `bias_core`, 15 MOS x temperature corners at the primary 100 V/s rate; excludes the 50 V/s guard, mismatch, passive skew and post-layout). At 100 V/s, older-`bias_core` sweeps reach 158.1 mV (schematic passive skew) and the lowest corner value in any variant is 139.7 mV schematic (ideal-bias), 138.0 mV post-layout. The 50 V/s guard goes lower: 140.95 mV (current real-bias), 137.44 mV (ideal-bias), 136.01 mV (ideal-bias, post-layout). With only `bias_core` extracted (current circuit, 100 V/s) the minimum is 145.6 mV. Nominal mismatch draws (15,000, current real-bias, 100 V/s) span 126.73–178.91 mV | — | not ratified (DR-004 §3a envelope recorded, provisional) |
 | Supply | see [`spec/target-spec.md`](spec/target-spec.md) | — | ratified (DR-003) |
@@ -100,7 +104,8 @@ layout DRC/LVS-clean → post-layout re-verification → shuttle seat →
 measured silicon. **Current position: schematic complete and netlisted,
 with per-cell PVT sim results recorded in `sim/`; spec ratification and
 layout are both advancing in parallel rather than in strict ladder order —
-DR-003 has ratified the operating-temperature and supply rows while the
+DR-003 has ratified the operating-temperature and supply rows, DR-005 the
+Sensor-output target, while the
 remaining target rows stay open, and `layout/` has the
 assembled `temp_por_top` block, with clean DRC and a full-block LVS match
 (154/154 devices) that includes the native startup-assist device
