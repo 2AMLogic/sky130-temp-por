@@ -7,7 +7,8 @@
   is set to `Rload >= 1 Gohm` on `PTAT` by
   `sim/temp-core-pad-load/records/20261203-211141-df3355b8` (the value (b)2
   named as a starting point, confirmed and not moved by that record); (c) the
-  README "Sensor output" row's Target column reads per (c) at that value.
+  "Sensor output" row's Target column (in `spec/target-spec.md`, README row
+  pointing there) reads per (c) at that value.
   The Stretch column (digital out via SAR pairing) stays out of wave 1 and is
   not ratified. No numeric accuracy bound is released (`[TBD-1]` is DR-007's).
   No CTAT pad-load requirement is set. Awards no T1 tier, relaxes nothing,
@@ -165,9 +166,12 @@ and any future accuracy claim):
 
 ## Spec lines affected
 
-- README.md target-spec row "Sensor output" (was `[TBD]`,
-  "draft: analog PTAT + CTAT pads"): per the ratification (Status above),
-  its Target column carries the wording of (c) at `Rload >= 1 Gohm`.
+- Target-spec row "Sensor output" (README.md, was `[TBD]`,
+  "draft: analog PTAT + CTAT pads"): per the ratification (Status above), its
+  Target column carries the wording of (c) at `Rload >= 1 Gohm`. Following
+  [DR-008](DR-008-relocate-ratified-target-spec-rows.md), that value is
+  recorded in the hash-pinned `spec/target-spec.md`; the README row points
+  there and keeps the Stretch column, which is not ratified.
 - `design/temp_core.md` `PTAT` interface row and the matching `.sch` header
   text say "high-impedance load" without a value: a follow-up points them at
   this record. Not edited by the ratification.
