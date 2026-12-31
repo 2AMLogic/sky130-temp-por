@@ -10,8 +10,16 @@ Chronological record of recently merged pull requests and closed issues. This fi
 
 ## Entries
 
+### 2026-12-31
+
+- **PR #872**: spec: ratify DR-005 via the two-key ceremony, pad load at 1 GΩ on PTAT
+- **PR #858**: spec: ratify DR-004 for POR hysteresis only, via the two-key ceremony (no numeric limit released)
+- **Issue #137** (closed): Run the two-key ratification ceremony on DR-005 (DR-004 done in #858)
+
 ### 2026-12-30
 
+- **PR #870**: Keep block-scalar indentation in the local self-checks runner
+- **Issue #849** (closed): Replace the local self-checks YAML parser with one runner shared by GitHub Actions and npm
 - **PR #868**: sim(chop-offset): complete static vs clocked comparison, sf/3.30 V/-40 C clocked (#865)
 - **PR #866**: sim(chop-offset): static vs clocked residual offset on the current circuit, with measured draw identity
 - **PR #472**: sim: chop-degen temp_core variant + measured chopper residual offset (DR-007 item 1)
