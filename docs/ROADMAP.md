@@ -38,9 +38,11 @@ The signoff report grades `layout/temp_por_top/` at **7 of 11 T1 items met**
 | 10 Repo hygiene | met | `manifests/attestations/`, item 10 |
 | 11 Power delivery (structural) | met | `layout/temp_por_top/erc.json` against the block supply spec (#260) |
 
-- **Spec.** DR-003 is the only ratified record: operating temperature and
-  supply, in [`spec/target-spec.md`](../spec/target-spec.md). DR-001 and
-  DR-002 and DR-004 to DR-010 are `proposed`
+- **Spec.** Two records are ratified: DR-003 (operating temperature and
+  supply, in [`spec/target-spec.md`](../spec/target-spec.md)) and DR-004 (POR
+  hysteresis only; it releases no numeric limit, and its POR-threshold and
+  supply-ramp recommendations remain `proposed`).
+  DR-001, DR-002 and DR-005 to DR-013 are `proposed`
   ([`spec/README.md`](../spec/README.md)); six target rows are still `[TBD]`
   in the README. DR-006 releases no Iq limit; DR-010 records the operator
   ruling of 2026-12-06 on the por-iq condition and the temp-iq definition
