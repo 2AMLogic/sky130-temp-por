@@ -51,6 +51,24 @@ def _fake_store():
     return stack
 
 
+def _replaced(path: Path, *bodies):
+    """A patch under which reading `path` hands out `bodies` one read at a time (the last one on every later read): a report that a
+    collect replaces between two reads.  A body that is an exception is raised instead (the report archived for a new attach).  Every
+    other file reads as it is.  ``patch, reads = _replaced(p, a, b)``; under ``patch``, ``reads`` lists each read of `path` in order."""
+    read, reads = Path.read_text, []
+
+    def read_text(self, *a, **kw):
+        if self != path:
+            return read(self, *a, **kw)
+        reads.append(self)
+        body = bodies[min(len(reads), len(bodies)) - 1]
+        if isinstance(body, BaseException):
+            raise body
+        return body
+
+    return mock.patch.object(Path, "read_text", read_text), reads
+
+
 def _attributable_request(run_dir: Path, r: dict, wave: Path, *, netlist_on_disk=True, corner_temp=27.0) -> None:
     """One class-A request whose report carries a single tt/3.3 V corner with `wave` on disk, beside the submitted
     netlist and the corner deck that make it attributable -- or not, per the flags."""
@@ -650,6 +668,82 @@ class Accounting(unittest.TestCase):
                 (run_dir / name / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
                 (run_dir / name / "report.json").write_text(report)
             self.assertEqual(rg.pending_launches(run_dir, [{"tag": "empty"}, {"tag": "no-corners"}, {"tag": "good"}]), ["empty", "no-corners"])
+
+    def test_pending_launch_is_one_rule_over_every_report_and_receipt_state(self):
+        """The shared predicate (issue #871): a receipt naming a job id keeps the job outstanding until a usable report that is not a
+        poll timeout is beside it.  A reclaim is a usable report -- it releases the job here and `--retry-failed` judges it separately."""
+        timeout = [{"diagnostics": [{"code": "batch_poll_timeout"}]}]
+        reports = {
+            "missing": None,
+            "malformed": "not json",
+            "empty": "",
+            "no-corners": "{}",
+            "non-object": "[]",
+            "timeout-running": json.dumps({"corners": timeout, "environment": {"remote": {"job_id": "j", "state": "running"}}}),
+            "timeout-interrupted": json.dumps({"corners": timeout, "environment": {"remote": {"job_id": "j", "state": "interrupted"}}}),
+            "usable-empty": json.dumps({"corners": []}),
+            "completed": json.dumps({"corners": [{"status": "pass"}], "status": "pass"}),
+            "timeout-on-one-corner": json.dumps({"corners": timeout + [{"status": "pass", "diagnostics": []}]}),
+            "reclaim-diagnostic": json.dumps({"corners": [{"diagnostics": [{"code": "batch_job_interrupted"}]}]}),
+            "reclaim-state": json.dumps({"corners": [], "environment": {"remote": {"state": "interrupted"}}}),
+        }
+        receipts = {
+            "absent": None,
+            "refused": json.dumps({"status": "error"}),
+            "unreadable": "not json",
+            "null": "null",
+            "job": json.dumps({"job_id": "klt-sim-1", "status": "launched"}),
+            "noisy-job": 'launching...\n{"job_id": "klt-sim-1"}',
+        }
+        holds = {"missing", "malformed", "empty", "no-corners", "non-object", "timeout-running", "timeout-interrupted"}
+        names_a_job = {"job", "noisy-job"}
+        with tempfile.TemporaryDirectory() as td:
+            run_dir, reqs, want = Path(td), [], []
+            for rep_name, report in reports.items():
+                for rc_name, receipt in receipts.items():
+                    tag = f"{rep_name}.{rc_name}"
+                    d = run_dir / tag
+                    d.mkdir()
+                    if report is not None:
+                        (d / "report.json").write_text(report)
+                    if receipt is not None:
+                        (d / "job.json").write_text(receipt)
+                    pending = rep_name in holds and rc_name in names_a_job
+                    with self.subTest(report=rep_name, receipt=rc_name):
+                        self.assertIs(rg.pending_launch(d), pending)
+                    reqs.append({"tag": tag})
+                    want += [tag] if pending else []
+            self.assertEqual(len(want), len(holds) * len(names_a_job))
+            self.assertEqual(rg.pending_launches(run_dir, reqs + [{"tag": "not-on-disk"}]), want)  # the bulk selection: the same rule, in request order
+
+    def test_pending_launch_judges_the_one_report_document_it_read(self):
+        """Issue #871: the campaign and the solver each tested one read of the report for usability and read it again for the poll
+        timeout, so a report replaced between the reads lent one document's usability to another's timeout.  A collect that attaches
+        again archives the poll-timed-out report and later publishes the job's answer: a second read that found the report gone,
+        unusable or completed read as "usable and not a poll timeout", which released a job that was outstanding on the first read.
+        The rule now reads the report once and decides on that document, whichever way it is replaced."""
+        timeout = json.dumps({"corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}], "environment": {"remote": {"job_id": "klt-sim-1", "state": "running"}}})
+        done = json.dumps({"corners": [{"status": "pass"}], "environment": {"remote": {"job_id": "klt-sim-1", "state": "done"}}, "status": "pass"})
+        for name, bodies, pending in (("timeout, then completed", (timeout, done), True),
+                                      ("timeout, then archived for a new attach", (timeout, FileNotFoundError("report.json")), True),
+                                      ("timeout, then unusable", (timeout, ""), True),
+                                      ("completed, then timeout", (done, timeout), False),
+                                      ("unusable, then completed", ("", done), True)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                run_dir = Path(td)
+                d = run_dir / "t"
+                d.mkdir()
+                (d / "job.json").write_text(json.dumps({"job_id": "klt-sim-1"}))
+                rp = d / "report.json"
+                rp.write_text(bodies[0])
+                patch, reads = _replaced(rp, *bodies)
+                with patch:
+                    self.assertEqual(rg.pending_launches(run_dir, [{"tag": "t"}]), ["t"] if pending else [])
+                self.assertEqual(reads, [rp])
+                patch, reads = _replaced(rp, *bodies)
+                with patch:
+                    self.assertIs(rg.pending_launch(d), pending)
+                self.assertEqual(reads, [rp])
 
     def test_run_submit_mode_infers_a_run_that_predates_the_field_from_its_receipts(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1300,6 +1394,42 @@ class LikeForLike(unittest.TestCase):
             args = self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[reclaimed, live, done], submit_only=True)
             self.assertEqual(rg.cmd_run(args), 0)
             self.assertEqual([c.args[0].name for c in rg.sim_common.submit_prepared.call_args_list], [reclaimed])
+
+    def test_retry_keeps_a_pending_launch_at_the_selection_and_again_under_the_request_lock(self):
+        """Both places `run --retry-failed` applies `pending_launch`, each on a request the other cannot hold: the selection keeps a
+        launched, uncollected request and says so; a request that gains a receipt naming a job after the selection (no report yet, so
+        nothing but the pending rule keeps it) is decided again under its lock; a refused launch is submitted."""
+        live, raced, refused = (r["tag"] for r in rg.plan_requests(MAN, B)[:3])
+        with tempfile.TemporaryDirectory() as td, contextlib.ExitStack() as stack:
+            build = Path(td) / "build"
+            run = build / "run1"
+            for tag in (live, raced, refused):
+                (run / tag).mkdir(parents=True)
+            (run / live / "job.json").write_text(json.dumps({"job_id": "klt-sim-live"}))
+            (run / refused / "job.json").write_text(json.dumps({"status": "error"}))
+            (run / "run.json").write_text(json.dumps({"run_id": "run1", "submit_mode": "submit-only"}))
+
+            def netlisted_after_another_launch(*a):  # the retry netlists between its selection and the request locks
+                (run / raced / "job.json").write_text(json.dumps({"job_id": "klt-sim-raced"}))
+                return "* head\n"
+
+            out = io.StringIO()
+            for p in [mock.patch.object(rg, "BUILD", build), mock.patch.object(rg, "source_state", return_value=self.GI), _no_host_pdk(),
+                      mock.patch.object(rg.evidence_store, "preflight_or_exit"), mock.patch.object(rg, "tb_netlist_head", side_effect=netlisted_after_another_launch),
+                      mock.patch.object(rg, "build_netlist", return_value="* deck\n"), mock.patch.object(rg.sim_common, "klt_version", return_value="test"),
+                      mock.patch.object(rg.sim_common, "submit_prepared", return_value={"exit": 0, "status": "submitted", "job_id": "klt-sim-new"}),
+                      contextlib.redirect_stdout(out)]:
+                stack.enter_context(p)
+            args = self._run_args(run_id="run1", only_class=None, retry_failed=True, netlist_snapshot=None, only=[live, raced, refused], submit_only=True)
+            self.assertEqual(rg.cmd_run(args), 0)
+            self.assertEqual([c.args[0].name for c in rg.sim_common.submit_prepared.call_args_list], [refused])
+            log = out.getvalue()
+            self.assertIn(f"[kept]   {live}: launched with --submit-only and not collected yet; `collect --run-id run1` attaches to it, a retry would launch it twice", log)
+            self.assertIn("retrying 2 request(s) without a usable report", log)
+            self.assertIn(f"[kept]   {raced}: collected or launched since the retry was selected; not launched again", log)
+            self.assertEqual(json.loads((run / "run.json").read_text())["retries"][0]["results"], [
+                {"tag": raced, "skipped": "collected or launched by another command since the retry was selected"},
+                {"tag": refused, "exit": 0, "status": "submitted", "job_id": "klt-sim-new"}])
 
     def test_retry_of_a_blocking_run_attaches_to_a_polled_out_job_and_submits_nothing(self):
         tag = rg.plan_requests(MAN, B)[0]["tag"]

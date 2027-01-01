@@ -651,7 +651,7 @@ class Collect(unittest.TestCase):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as td:
                 rep = {"environment": {"remote": {"job_id": "klt-sim-1", "state": state}}, "corners": [{"diagnostics": [{"code": "batch_poll_timeout"}]}]}
                 build, run_dir = self._world(td, {"u": {"job.json": json.dumps({"job_id": "klt-sim-1"}), "report.json": json.dumps(rep)}})
-                self.assertTrue(rs.pending(run_dir, {"dir": "u/v"}))
+                self.assertTrue(rg.pending_launch(run_dir / "u" / "v"))
                 out = io.StringIO()
                 with mock.patch.object(rs.sim_common, "attach_submitted", return_value={"job_id": "klt-sim-1", "exit": 0, "status": "pass"}) as att:
                     self.assertEqual(self._collect(build, out, reattach=False), 0)

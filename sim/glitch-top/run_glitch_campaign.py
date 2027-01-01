@@ -255,21 +255,28 @@ def submit_one(req: dict, head: str | None, man: dict, run_dir: Path, capacity_w
     return {"tag": req["tag"], **res}
 
 
-def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
-    """Tags of a ``--submit-only`` run that hold a launch receipt naming a job id and no USABLE report yet.
+def pending_launch(d: Path) -> bool:
+    """Whether request directory ``d`` of a ``--submit-only`` run holds a launch receipt naming a job id and no USABLE report yet:
+    its fleet job is still outstanding.
 
     An empty or unusable ``report.json`` (a failed attach writes one and keeps the receipt) does not release the
-    job: it stays pending so ``collect`` re-attaches instead of a retry launching the same work twice."""
-    out = []
-    for r in reqs:
-        d = run_dir / r["tag"]
-        if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
-            continue
-        rc = sim_common.launch_receipt(d)
-        job_id = rc["job_id"] if rc else None
-        if job_id:
-            out.append(r["tag"])
-    return out
+    job, and neither does a report whose attach ran out of its poll budget: it stays pending so ``collect`` re-attaches
+    instead of a retry launching the same work twice.  A report that says the fleet reclaimed the job is usable and releases
+    it here; ``--retry-failed`` judges a reclaim on its own.
+
+    The one rule for both glitch runners and the tightened-tolerance rerun (issue #871).  The report is read once and the poll
+    timeout is judged on that document: a ``collect`` that attaches again archives ``report.json`` and publishes the job's answer
+    in its place, so a second read need not return the document that passed the usability test."""
+    rep = sim_common.usable_report(d / "report.json")
+    if rep is not None and not sim_common.body_poll_timeout(rep):
+        return False
+    rc = sim_common.launch_receipt(d)  # None without a receipt file: nothing was launched from here
+    return bool(rc and rc["job_id"])
+
+
+def pending_launches(run_dir: Path, reqs: list[dict]) -> list[str]:
+    """Tags of ``reqs`` whose request directory under ``run_dir`` is a ``pending_launch``, in request order."""
+    return [r["tag"] for r in reqs if pending_launch(run_dir / r["tag"])]
 
 
 @contextlib.contextmanager
@@ -622,7 +629,7 @@ def _launch_locked(args, man: dict, pdk: dict, run_id: str, run_dir: Path, now: 
                 return {"tag": r["tag"], "skipped": "request is being collected or launched by another command"}
             if args.retry_failed:  # decided again under the lock: a collect may have published a report or a receipt since the selection above
                 rp = run_dir / r["tag"] / "report.json"
-                if pending_launches(run_dir, [r]) or (sim_common.report_usable(rp) and not sim_common.report_interrupted(rp)):
+                if pending_launch(run_dir / r["tag"]) or (sim_common.report_usable(rp) and not sim_common.report_interrupted(rp)):
                     say(f"[kept]   {r['tag']}: collected or launched since the retry was selected; not launched again")
                     return {"tag": r["tag"], "skipped": "collected or launched by another command since the retry was selected"}
             return submit_one(r, head, man, run_dir, args.wait_for_capacity, args.timeout_s, args.submit_only,

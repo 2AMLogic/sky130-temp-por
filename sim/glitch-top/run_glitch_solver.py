@@ -299,15 +299,6 @@ def prepared_units(plan: dict, archives: dict, capacity_wait_s: float, timeout_s
 # --------------------------------------------------------------------------
 
 
-def pending(run_dir: Path, u: dict) -> bool:
-    """A unit launched with `--submit-only` whose receipt names a job and that holds no usable report yet."""
-    d = run_dir / u["dir"]
-    if (sim_common.report_usable(d / "report.json") and not sim_common.report_poll_timeout(d / "report.json")) or not (d / "job.json").is_file():
-        return False
-    rc = sim_common.launch_receipt(d)
-    return bool(rc and rc["job_id"])
-
-
 def cmd_run(args) -> int:
     evidence_store.preflight_or_exit()  # fail closed before anything is submitted
     cr.resolve_pdk(cr.load_pin())  # the pin is enforced before any deck is read
@@ -369,7 +360,7 @@ def _launch_locked(args, run_id: str, run_dir: Path, now: datetime, gi: dict) ->
             if not held:
                 return {"unit": u["name"], "skipped": "a collect or another launch holds this unit"}
             d = run_dir / u["dir"]
-            if args.retry_failed and (pending(run_dir, u) or (
+            if args.retry_failed and (rg.pending_launch(d) or (
                     sim_common.report_usable(d / "report.json") and not sim_common.report_interrupted(d / "report.json"))):
                 return {"unit": u["name"], "skipped": "collected or launched since the retry was selected"}
             res = sim_common.submit_prepared(
