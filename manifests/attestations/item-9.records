@@ -36,7 +36,7 @@
 
 {"path":"sim/glitch-top/experiment.json","role":"testbench","sha256":"e73d76ba5a0cf3c2444c06be1ddbcc7505514ca3b71531366442a2731a9876a1"}
 
-{"path":"sim/glitch-top/run_glitch_campaign.py","role":"testbench","sha256":"0d6ec68280bd1b7e0c022b8094c6a598544704e66559f03ba97f4374126889ce"}
+{"path":"sim/glitch-top/run_glitch_campaign.py","role":"testbench","sha256":"2e18bb7a23e0846a3552efe2fc24f149134b8d0396b919f3d61a2c72a1e61083"}
 
 {"path":"sim/glitch-top/testbench/tb_temp_por_glitch.sch","role":"testbench","sha256":"baa8a974f2f3480566555f8369d4e718b4493ba65a2f33e0576acda7c9d3a061"}
 

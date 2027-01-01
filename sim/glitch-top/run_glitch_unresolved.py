@@ -413,7 +413,7 @@ def damaged_inputs(d: Path, u: dict) -> list[str]:
 def unsettled(meta: dict, run_dir: Path, u: dict) -> str | None:
     """Why `u` cannot be graded or published yet (a job not collected, a launch of unknown outcome, another job's report,
     a run directory and run.json that describe different launches, or one restored without the job's files), or None."""
-    if rs.pending(run_dir, u):
+    if rg.pending_launch(run_dir / u["dir"]):
         return "it is not collected yet"
     if why := ledger_conflict(meta, run_dir, u):
         return f"{why} (restore the current run.json and run directory)"
@@ -439,7 +439,7 @@ def retry_refusal(meta: dict, run_dir: Path, u: dict) -> str | None:
     Allowed: a launch that provably started no job (`launch_state`), and one resubmission of a job the fleet reclaimed.
     A result, a timeout, an outstanding job or an attempt of unknown outcome is kept."""
     d = run_dir / u["dir"]
-    if rs.pending(run_dir, u):
+    if rg.pending_launch(d):
         return "its job is still outstanding (collect it)"
     state, what = launch_state(meta, run_dir, u)
     if state == "unknown":
@@ -760,7 +760,7 @@ def cmd_collect(args) -> int:
     if failed:
         failed = ["attach did not settle every unit:", *failed]
     # a skipped unit attached nothing, but a damaged prepared file is still the caller's to restore
-    if bad := [f"{u['name']}: {why}" for u, r in zip(units, results) if "skipped" in r and not rs.pending(run_dir, u)
+    if bad := [f"{u['name']}: {why}" for u, r in zip(units, results) if "skipped" in r and not rg.pending_launch(run_dir / u["dir"])
                and launch_state(meta, run_dir, u)[0] == "job" and (why := unsettled(meta, run_dir, u))]:
         failed += ["collected units that cannot be graded:", *bad]
     if ambiguous:

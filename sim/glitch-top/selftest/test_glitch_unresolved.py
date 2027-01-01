@@ -215,7 +215,7 @@ class Retry(unittest.TestCase):
         """Issue #842: retry and preflight used to test one read of the report for usability, then read it again for the job it answers,
         its interruption and its corners, so a report replaced under those reads lent one document's job id and another's reclaim.  Here
         the first two reads give job j's normal report, whose waveform is gone, and every later read a reclaim of job other: the retry
-        used to be allowed and the unit to read as settled.  `pending` (the solver's own reads) is held False so the reads counted are
+        used to be allowed and the unit to read as settled.  `pending_launch` (the campaign's own read) is held False so the reads counted are
         this module's."""
         u = {"name": "u", "dir": "u", "deck_sha256": ru.rs.sha256("{}")}
         art = {k: f"/nowhere/{k}" for k in ("waveform", "deck", "log")}
@@ -230,7 +230,7 @@ class Retry(unittest.TestCase):
             (d / "job.json").write_text(json.dumps({"job_id": "j"}))
             rp = d / "report.json"
             rp.write_text(normal)
-            with mock.patch.object(ru, "request_is_launched", return_value=True), mock.patch.object(ru.rs, "pending", return_value=False):
+            with mock.patch.object(ru, "request_is_launched", return_value=True), mock.patch.object(ru.rg, "pending_launch", return_value=False):
                 patch, reads = replaced(rp, normal, normal, other)
                 with patch:
                     refused, unsettled = ru.retry_refusal(meta, Path(td), u), ru.unsettled(meta, Path(td), u)
@@ -506,6 +506,23 @@ class Run(unittest.TestCase):
             with mock.patch.object(ru.rg, "request_lock", after_another_collector), \
                     mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
                 self.assertIn("skipped", ru.collect_unit(Path(td) / "paced", u))
+
+    def test_collect_reports_a_unit_another_collector_holds_only_once_its_job_is_collected(self):
+        """A unit this collect skipped because another collect holds its lock.  While its job is outstanding (`rg.pending_launch`) it is
+        that collector's to settle and nothing is reported; once its report is there, a waveform the report names and that is gone is
+        the caller's to restore."""
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            d, _ = self.collectable(build)
+            collected = (d / "report.json").read_text()
+            with ru.rg.request_lock(build / "paced", "u") as held, \
+                    mock.patch.object(ru.sim_common, "attach_submitted", side_effect=AssertionError("attached")):
+                self.assertTrue(held)
+                (d / "report.json").unlink()  # launched, not collected yet
+                self.assertEqual(self.run_cli(build, cmd="collect"), 0)
+                (d / "report.json").write_text(collected)
+                with self.assertRaisesRegex(SystemExit, "collected units that cannot be graded:\n  u: job j was collected and these files are missing"):
+                    self.run_cli(build, cmd="collect")
 
     def test_a_failed_attach_fails_collect(self):
         with tempfile.TemporaryDirectory() as td:
